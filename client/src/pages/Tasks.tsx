@@ -336,7 +336,7 @@ async function deleteComment(commentId: number) {
     try {
       const response = await fetch(`${API}/tasks/${task.id}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders(true),
         body: JSON.stringify({
           project_id: task.project_id,
           title: task.title,
