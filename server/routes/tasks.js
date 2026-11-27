@@ -32,7 +32,7 @@ router.get('/', (req, res) => {
         WHERE projects.user_id = ?
     `;
 
-    const values = [];
+    const values = [req.userId];
 
     if (project_id) {
         sql += ' AND tasks.project_id = ?';
