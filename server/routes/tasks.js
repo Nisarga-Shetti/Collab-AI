@@ -113,6 +113,29 @@ router.post('/', (req, res) => {
         });
     }
 
+        db.query(
+        'SELECT id FROM projects WHERE id = ? AND user_id = ?',
+        [project_id, req.userId],
+        (projectErr, projects) => {
+            if (projectErr) {
+                console.error('Project ownership check error:', projectErr.message);
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not verify project'
+                });
+            }
+
+            if (projects.length === 0) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'You do not have access to this project'
+                });
+            }
+
+            // Existing task INSERT code will go here.
+        }
+    );
+    
     const sql = `
         INSERT INTO tasks
         (project_id, title, description, assigned_to,
@@ -316,7 +339,7 @@ router.post('/:id/comments', (req, res) => {
         WHERE tasks.id = ? AND projects.user_id = ?
         `,
         [id, req.userId],
-        
+
         (err, tasks) => {
             if (err) {
                 console.error('Check task error:', err.message);
@@ -368,11 +391,16 @@ router.delete('/:taskId/comments/:commentId', (req, res) => {
     const { taskId, commentId } = req.params;
 
     const sql = `
-        DELETE FROM task_comments
-        WHERE id = ? AND task_id = ?
+        DELETE task_comments
+        FROM task_comments
+        INNER JOIN tasks ON task_comments.task_id = tasks.id
+        INNER JOIN projects ON tasks.project_id = projects.id
+        WHERE task_comments.id = ?
+        AND task_comments.task_id = ?
+        AND projects.user_id = ?
     `;
 
-    db.query(sql, [commentId, taskId], (err, result) => {
+    db.query(sql, [commentId, taskId, req.userId], (err, result) => {
         if (err) {
             console.error('Delete comment error:', err.message);
             return res.status(500).json({
