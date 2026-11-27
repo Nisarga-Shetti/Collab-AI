@@ -52,6 +52,18 @@ const columns = [
 
 function Tasks() {
   const { getToken } = useAuth()
+  async function getAuthHeaders(includeJson = false) {
+    const token = await getToken()
+
+    if (!token) {
+      throw new Error('Please sign in to continue.')
+    }
+
+    return {
+      Authorization: `Bearer ${token}`,
+      ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
+    }
+  }
 
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
@@ -159,7 +171,8 @@ function Tasks() {
   try {
     setCommentsLoading(true)
 
-    const response = await fetch(`${API}/tasks/${taskId}/comments`)
+    const headers = await getAuthHeaders()
+    const response = await fetch(`${API}/tasks/${taskId}/comments`, { headers })
     const result = await response.json()
 
     if (!response.ok) {
@@ -186,7 +199,7 @@ async function addComment() {
       `${API}/tasks/${selectedTask.id}/comments`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders(true),
         body: JSON.stringify({
           author_name: 'Nisarga',
           comment: newComment.trim(),

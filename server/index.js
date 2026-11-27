@@ -36,6 +36,8 @@ app.use((req, res, next) => {
 const projectsRoute = require('./routes/projects');
 const tasksRoute = require('./routes/tasks');
 
+const activityRoute = require('./routes/activity');
+
 // Home route
 app.get('/', (req, res) => {
   res.json({
@@ -74,6 +76,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/projects', projectsRoute);
 app.use('/api/project', projectsRoute);
 app.use('/api/tasks', tasksRoute);
+app.use('/api/activity', activityRoute);
 
 app.get('/api/tasks/test-direct', (req, res) => {
     res.json({
