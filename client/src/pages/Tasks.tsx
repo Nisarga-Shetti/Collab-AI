@@ -290,7 +290,7 @@ async function deleteComment(commentId: number) {
 
       const response = await fetch(url, {
         method: editingId ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await getAuthHeaders(true),
         body: JSON.stringify(taskData),
       })
 
