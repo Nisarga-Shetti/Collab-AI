@@ -270,13 +270,15 @@ router.get('/:id/comments', (req, res) => {
     const { id } = req.params;
 
     const sql = `
-        SELECT *
+        SELECT task_comments.*
         FROM task_comments
-        WHERE task_id = ?
-        ORDER BY created_at ASC
-    `;
+        INNER JOIN tasks ON task_comments.task_id = tasks.id
+        INNER JOIN projects ON tasks.project_id = projects.id
+        WHERE task_comments.task_id = ?
+        AND projects.user_id = ?
+        ORDER BY task_comments.created_at ASC`;
 
-    db.query(sql, [id], (err, results) => {
+    db.query(sql, [id, req.userId], (err, results) => {
         if (err) {
             console.error('Get comments error:', err.message);
             return res.status(500).json({
@@ -307,8 +309,14 @@ router.post('/:id/comments', (req, res) => {
     }
 
     db.query(
-        'SELECT id FROM tasks WHERE id = ?',
-        [id],
+        `
+        SELECT tasks.id
+        FROM tasks
+        INNER JOIN projects ON tasks.project_id = projects.id
+        WHERE tasks.id = ? AND projects.user_id = ?
+        `,
+        [id, req.userId],
+        
         (err, tasks) => {
             if (err) {
                 console.error('Check task error:', err.message);
