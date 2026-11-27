@@ -1,13 +1,32 @@
-
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
+const { getAuth } = require('@clerk/express');
 
-// Get all projects from MySQL
+// Require a signed-in Clerk user for every project operation
+router.use((req, res, next) => {
+    const { userId } = getAuth(req);
+
+    if (!userId) {
+        return res.status(401).json({
+            success: false,
+            message: 'Please sign in to access projects'
+        });
+    }
+
+    req.userId = userId;
+    next();
+});
+
+// Get only the signed-in user's projects
 router.get('/', (req, res) => {
-    const sql = 'SELECT * FROM projects ORDER BY id DESC';
+    const sql = `
+        SELECT * FROM projects
+        WHERE user_id = ?
+        ORDER BY id DESC
+    `;
 
-    db.query(sql, (err, results) => {
+    db.query(sql, [req.userId], (err, results) => {
         if (err) {
             console.error(err);
             return res.status(500).json({
@@ -24,7 +43,7 @@ router.get('/', (req, res) => {
     });
 });
 
-// Create a new project in MySQL
+// Create a project for the signed-in user
 router.post('/', (req, res) => {
     const {
         name,
@@ -45,14 +64,17 @@ router.post('/', (req, res) => {
 
     const sql = `
         INSERT INTO projects
-        (name, description, progress, status, category, team, deadline)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        (user_id, name, description, progress, status, category, team, deadline)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
+    console.log('CREATE PROJECT - Clerk User ID:', req.userId);
+    
     const values = [
+        req.userId,
         name.trim(),
         description || '',
-        progress || 0,
+        progress ?? 0,
         status || 'Planning',
         category || 'General',
         team || 'Not assigned',
@@ -76,8 +98,7 @@ router.post('/', (req, res) => {
     });
 });
 
-
-// Update an existing project
+// Update only the signed-in user's project
 router.put('/:id', (req, res) => {
     const { id } = req.params;
     const {
@@ -101,7 +122,7 @@ router.put('/:id', (req, res) => {
         UPDATE projects
         SET name = ?, description = ?, progress = ?,
             status = ?, category = ?, team = ?, deadline = ?
-        WHERE id = ?
+        WHERE id = ? AND user_id = ?
     `;
 
     const values = [
@@ -112,7 +133,8 @@ router.put('/:id', (req, res) => {
         category || 'General',
         team || 'Not assigned',
         deadline || null,
-        id
+        id,
+        req.userId
     ];
 
     db.query(sql, values, (err, result) => {
@@ -138,14 +160,16 @@ router.put('/:id', (req, res) => {
     });
 });
 
-
-// Delete a project
+// Delete only the signed-in user's project
 router.delete('/:id', (req, res) => {
     const { id } = req.params;
 
-    const sql = 'DELETE FROM projects WHERE id = ?';
+    const sql = `
+        DELETE FROM projects
+        WHERE id = ? AND user_id = ?
+    `;
 
-    db.query(sql, [id], (err, result) => {
+    db.query(sql, [id, req.userId], (err, result) => {
         if (err) {
             console.error(err);
             return res.status(500).json({

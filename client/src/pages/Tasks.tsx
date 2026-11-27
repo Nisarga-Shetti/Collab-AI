@@ -1,0 +1,866 @@
+import { useAuth } from '@clerk/react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import {
+  Plus,
+  Search,
+  CheckCircle2,
+  Clock,
+  Circle,
+  ListTodo,
+  Pencil,
+  Trash2,
+  X,
+  RefreshCw,
+  CalendarDays,
+  User,
+  FolderKanban,
+  Eye,
+} from 'lucide-react'
+
+const API = 'http://127.0.0.1:5000/api'
+
+type Project = {
+  id: number
+  name: string
+}
+
+type Task = {
+  id: number
+  project_id: number
+  project_name?: string
+  title: string
+  description: string
+  assigned_to: string | null
+  priority: 'Low' | 'Medium' | 'High'
+  status: 'To Do' | 'In Progress' | 'Completed'
+  due_date: string | null
+}
+
+type Comment = {
+  id: number
+  task_id: number
+  author_name: string
+  comment: string
+  created_at: string
+}
+
+const columns = [
+  { name: 'To Do', icon: Circle },
+  { name: 'In Progress', icon: Clock },
+  { name: 'Completed', icon: CheckCircle2 },
+] as const
+
+function Tasks() {
+  const { getToken } = useAuth()
+
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [projects, setProjects] = useState<Project[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('All')
+  const [showForm, setShowForm] = useState(false)
+  const [editingId, setEditingId] = useState<number | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [selectedTask, setSelectedTask] = useState<Task | null>(null)
+  const [comments, setComments] = useState<Comment[]>([])
+  const [newComment, setNewComment] = useState('')
+  const [commentsLoading, setCommentsLoading] = useState(false)
+  const [commentSaving, setCommentSaving] = useState(false)
+
+  const [projectId, setProjectId] = useState('')
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
+  const [assignedTo, setAssignedTo] = useState('')
+  const [priority, setPriority] = useState<Task['priority']>('Medium')
+  const [status, setStatus] = useState<Task['status']>('To Do')
+  const [dueDate, setDueDate] = useState('')
+
+  
+  async function loadData() {
+    try {
+      setLoading(true)
+      setError('')
+
+      const token = await getToken()
+
+      const headers: Record<string, string> = token
+        ? { Authorization: `Bearer ${token}` }
+        : {}
+
+      const [taskResponse, projectResponse] = await Promise.all([
+        fetch(`${API}/tasks`, { headers }),
+        fetch(`${API}/projects`, { headers }),
+      ])
+
+      if (!taskResponse.ok || !projectResponse.ok) {
+        throw new Error('Unable to load tasks or projects')
+      }
+
+      const taskData = await taskResponse.json()
+      const projectData = await projectResponse.json()
+
+      setTasks(taskData.tasks || [])
+      setProjects(projectData.projects || [])
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Something went wrong'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const filteredTasks = useMemo(() => {
+    return tasks.filter((task) => {
+      const matchesSearch =
+        task.title.toLowerCase().includes(search.toLowerCase()) ||
+        (task.project_name || '').toLowerCase().includes(search.toLowerCase())
+
+      const matchesFilter =
+        filter === 'All' || task.priority === filter
+
+      return matchesSearch && matchesFilter
+    })
+  }, [tasks, search, filter])
+
+  const todoCount = tasks.filter(t => t.status === 'To Do').length
+  const progressCount = tasks.filter(t => t.status === 'In Progress').length
+  const completedCount = tasks.filter(t => t.status === 'Completed').length
+
+  function resetForm() {
+    setTitle('')
+    setDescription('')
+    setProjectId('')
+    setAssignedTo('')
+    setPriority('Medium')
+    setStatus('To Do')
+    setDueDate('')
+    setEditingId(null)
+    setShowForm(false)
+  }
+
+  function openTaskDetails(task: Task) {
+  setSelectedTask(task)
+  setNewComment('')
+  setComments([])
+  loadComments(task.id)
+}
+
+  function closeTaskDetails() {
+    setSelectedTask(null)
+  }
+
+  async function loadComments(taskId: number) {
+  try {
+    setCommentsLoading(true)
+
+    const response = await fetch(`${API}/tasks/${taskId}/comments`)
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(result.message || 'Unable to load comments')
+    }
+
+    setComments(result.comments || [])
+  } catch (err) {
+    setError(err instanceof Error ? err.message : 'Unable to load comments')
+  } finally {
+    setCommentsLoading(false)
+  }
+}
+
+async function addComment() {
+  if (!selectedTask || !newComment.trim()) {
+    return
+  }
+
+  try {
+    setCommentSaving(true)
+
+    const response = await fetch(
+      `${API}/tasks/${selectedTask.id}/comments`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          author_name: 'Nisarga',
+          comment: newComment.trim(),
+        }),
+      }
+    )
+
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(result.message || 'Unable to add comment')
+    }
+
+    setNewComment('')
+    await loadComments(selectedTask.id)
+  } catch (err) {
+    setError(err instanceof Error ? err.message : 'Unable to add comment')
+  } finally {
+    setCommentSaving(false)
+  }
+}
+
+async function deleteComment(commentId: number) {
+  if (!selectedTask) return
+
+  if (!window.confirm('Are you sure you want to delete this comment?')) {
+    return
+  }
+
+  try {
+    const response = await fetch(
+      `${API}/tasks/${selectedTask.id}/comments/${commentId}`,
+      { method: 'DELETE' }
+    )
+
+    const result = await response.json()
+
+    if (!response.ok) {
+      throw new Error(result.message || 'Unable to delete comment')
+    }
+
+    await loadComments(selectedTask.id)
+  } catch (err) {
+    setError(err instanceof Error ? err.message : 'Unable to delete comment')
+  }
+}
+
+  function openEdit(task: Task) {
+    setEditingId(task.id)
+    setProjectId(String(task.project_id))
+    setTitle(task.title)
+    setDescription(task.description || '')
+    setAssignedTo(task.assigned_to || '')
+    setPriority(task.priority)
+    setStatus(task.status)
+    setDueDate(task.due_date ? task.due_date.slice(0, 10) : '')
+    setShowForm(true)
+  }
+
+  async function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+
+    if (!projectId || !title.trim()) {
+      setError('Please select a project and enter a task title.')
+      return
+    }
+
+    try {
+      setSaving(true)
+      setError('')
+
+      const taskData = {
+        project_id: Number(projectId),
+        title: title.trim(),
+        description,
+        assigned_to: assignedTo || null,
+        priority,
+        status,
+        due_date: dueDate || null,
+      }
+
+      const url = editingId
+        ? `${API}/tasks/${editingId}`
+        : `${API}/tasks`
+
+      const response = await fetch(url, {
+        method: editingId ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(taskData),
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to save task')
+      }
+
+      resetForm()
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save task')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function deleteTask(id: number) {
+    if (!window.confirm('Are you sure you want to delete this task?')) {
+      return
+    }
+
+    try {
+      const response = await fetch(`${API}/tasks/${id}`, {
+        method: 'DELETE',
+      })
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to delete task')
+      }
+
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Delete failed')
+    }
+  }
+
+  async function updateStatus(task: Task, newStatus: Task['status']) {
+    try {
+      const response = await fetch(`${API}/tasks/${task.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project_id: task.project_id,
+          title: task.title,
+          description: task.description,
+          assigned_to: task.assigned_to,
+          priority: task.priority,
+          status: newStatus,
+          due_date: task.due_date,
+        }),
+      })
+
+      if (!response.ok) {
+        throw new Error('Unable to update task status')
+      }
+
+      await loadData()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed')
+    }
+  }
+
+  function priorityStyle(value: string) {
+    if (value === 'High') return 'bg-red-500/15 text-red-400'
+    if (value === 'Medium') return 'bg-amber-500/15 text-amber-400'
+    return 'bg-emerald-500/15 text-emerald-400'
+  }
+
+  return (
+    <div className="space-y-7">
+
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold">Task Management</h1>
+          <p className="text-gray-400 text-sm mt-2">
+            Organize tasks and track your team's progress.
+          </p>
+        </div>
+
+        <button
+          onClick={() => {
+            resetForm()
+            setShowForm(true)
+          }}
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition"
+        >
+          <Plus size={18} />
+          Create Task
+        </button>
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 flex justify-between gap-3">
+          {error}
+          <button onClick={() => setError('')}>
+            <X size={18} />
+          </button>
+        </div>
+      )}
+
+      {/* Statistics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+        {[
+          { label: 'Total Tasks', value: tasks.length, icon: ListTodo },
+          { label: 'To Do', value: todoCount, icon: Circle },
+          { label: 'In Progress', value: progressCount, icon: Clock },
+          { label: 'Completed', value: completedCount, icon: CheckCircle2 },
+        ].map((item) => {
+          const Icon = item.icon
+
+          return (
+            <div
+              key={item.label}
+              className="p-5 rounded-2xl bg-[#171225] border border-white/10"
+            >
+              <div className="flex justify-between items-center text-gray-400">
+                <span className="text-sm">{item.label}</span>
+                <Icon size={21} className="text-violet-400" />
+              </div>
+              <h2 className="text-3xl font-bold mt-4">
+                {loading ? '...' : item.value}
+              </h2>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Search and Filter */}
+      <div className="flex flex-col sm:flex-row gap-3">
+        <div className="flex items-center gap-3 flex-1 px-4 py-3 rounded-xl bg-[#171225] border border-white/10">
+          <Search size={18} className="text-gray-400" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tasks or projects..."
+            className="bg-transparent outline-none w-full text-sm"
+          />
+        </div>
+
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="px-4 py-3 rounded-xl bg-[#171225] border border-white/10 text-sm"
+        >
+          <option value="All">All Priorities</option>
+          <option value="High">High Priority</option>
+          <option value="Medium">Medium Priority</option>
+          <option value="Low">Low Priority</option>
+        </select>
+      </div>
+
+      {/* Loading */}
+      {loading && (
+        <div className="text-center py-12 text-gray-400">
+          <RefreshCw className="animate-spin mx-auto mb-3" size={28} />
+          Loading tasks...
+        </div>
+      )}
+
+      {/* Kanban Board */}
+      {!loading && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {columns.map((column) => {
+            const Icon = column.icon
+            const columnTasks = filteredTasks.filter(
+              task => task.status === column.name
+            )
+
+            return (
+              <div
+                key={column.name}
+                className="rounded-2xl bg-[#110d1d] border border-white/10 p-4 min-w-0"
+              >
+                <div className="flex items-center justify-between mb-5">
+                  <div className="flex items-center gap-2">
+                    <Icon size={19} className="text-violet-400" />
+                    <h3 className="font-semibold">{column.name}</h3>
+                  </div>
+
+                  <span className="px-3 py-1 rounded-full bg-white/10 text-xs">
+                    {columnTasks.length}
+                  </span>
+                </div>
+
+                <div className="space-y-4">
+                  {columnTasks.map((task) => (
+                    <div
+                      key={task.id}
+                      className="p-4 rounded-xl bg-[#171225] border border-white/10 hover:border-violet-500/40 transition"
+                    >
+                      <div className="flex justify-between items-start gap-2">
+                        <span className={`text-xs px-2 py-1 rounded-full ${priorityStyle(task.priority)}`}>
+                          {task.priority}
+                        </span>
+
+                        <div className="flex gap-2">
+                          <button
+                            onClick={() => openTaskDetails(task)}
+                            title="View task details"
+                            className="text-gray-400 hover:text-cyan-400"
+                          >
+                            <Eye size={16} />
+                          </button>
+
+                          <button
+                            onClick={() => openEdit(task)}
+                            title="Edit task"
+                            className="text-gray-400 hover:text-violet-400"
+                          >
+                            <Pencil size={16} />
+                          </button>
+
+                          <button
+                            onClick={() => deleteTask(task.id)}
+                            title="Delete task"
+                            className="text-gray-400 hover:text-red-400"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <h4 className="font-semibold mt-4 break-words">
+                        {task.title}
+                      </h4>
+
+                      <p className="text-sm text-gray-400 mt-2 break-words">
+                        {task.description || 'No description provided'}
+                      </p>
+
+                      <div className="space-y-3 mt-4 text-xs text-gray-400">
+                        <div className="flex items-center gap-2">
+                          <FolderKanban size={15} />
+                          {task.project_name || 'Project'}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <User size={15} />
+                          {task.assigned_to || 'Unassigned'}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <CalendarDays size={15} />
+                          {task.due_date
+                            ? task.due_date.slice(0, 10)
+                            : 'No deadline'}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 pt-3 border-t border-white/10">
+                        <label className="text-xs text-gray-400 block mb-2">
+                          Update Status
+                        </label>
+
+                        <select
+                          value={task.status}
+                          onChange={(e) =>
+                            updateStatus(
+                              task,
+                              e.target.value as Task['status']
+                            )
+                          }
+                          className="w-full px-3 py-2 rounded-lg bg-[#0b0814] border border-white/10 text-xs"
+                        >
+                          <option value="To Do">To Do</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+
+                  {columnTasks.length === 0 && (
+                    <div className="text-center py-10 text-gray-500 text-sm border border-dashed border-white/10 rounded-xl">
+                      No tasks here yet
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Task Detail Modal */}
+      {selectedTask && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          onClick={closeTaskDetails}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="task-detail-title"
+            className="w-full max-w-xl p-6 rounded-2xl bg-[#171225] border border-white/10 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm text-violet-400">Task Details</p>
+                <h2 id="task-detail-title" className="text-xl font-bold mt-1">
+                  {selectedTask.title}
+                </h2>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeTaskDetails}
+                title="Close task details"
+                className="text-gray-400 hover:text-white"
+              >
+                <X size={22} />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <span className={`text-xs px-3 py-1.5 rounded-full ${priorityStyle(selectedTask.priority)}`}>
+                {selectedTask.priority} Priority
+              </span>
+              <span className="text-xs px-3 py-1.5 rounded-full bg-violet-500/15 text-violet-300">
+                {selectedTask.status}
+              </span>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <p className="text-xs text-gray-400 mb-1">Description</p>
+                <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">
+                  {selectedTask.description || 'No description provided'}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-[#0b0814] border border-white/10">
+                  <div className="flex items-center gap-2 text-gray-400 text-xs mb-2">
+                    <FolderKanban size={15} />
+                    Project
+                  </div>
+                  <p className="text-sm text-white break-words">
+                    {selectedTask.project_name || 'Project not available'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#0b0814] border border-white/10">
+                  <div className="flex items-center gap-2 text-gray-400 text-xs mb-2">
+                    <User size={15} />
+                    Assigned To
+                  </div>
+                  <p className="text-sm text-white break-words">
+                    {selectedTask.assigned_to || 'Unassigned'}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-[#0b0814] border border-white/10 sm:col-span-2">
+                  <div className="flex items-center gap-2 text-gray-400 text-xs mb-2">
+                    <CalendarDays size={15} />
+                    Due Date
+                  </div>
+                  <p className="text-sm text-white">
+                    {selectedTask.due_date
+                      ? selectedTask.due_date.slice(0, 10)
+                      : 'No deadline'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="border-t border-white/10 pt-5 space-y-4">
+              <h3 className="text-lg font-semibold">Task Comments</h3>
+
+              {commentsLoading ? (
+                <p className="text-sm text-gray-400">Loading comments...</p>
+              ) : comments.length === 0 ? (
+                <p className="text-sm text-gray-500">No comments yet. Add the first comment!</p>
+              ) : (
+                <div className="space-y-3 max-h-48 overflow-y-auto">
+                  {comments.map((comment) => (
+                    <div
+                      key={comment.id}
+                      className="p-3 rounded-xl bg-[#0b0814] border border-white/10"
+                    >
+                      <div className="flex justify-between items-start gap-3">
+                        <div>
+                          <p className="text-sm font-medium text-violet-300">
+                            {comment.author_name}
+                          </p>
+                          <p className="text-sm text-gray-300 mt-1 whitespace-pre-wrap">
+                            {comment.comment}
+                          </p>
+                          <p className="text-xs text-gray-500 mt-2">
+                            {new Date(comment.created_at).toLocaleString()}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => deleteComment(comment.id)}
+                          className="text-red-400 hover:text-red-300 text-xs"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <textarea
+                value={newComment}
+                onChange={(e) => setNewComment(e.target.value)}
+                placeholder="Write a comment..."
+                rows={2}
+                className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500 resize-none"
+              />
+
+              <button
+                type="button"
+                onClick={addComment}
+                disabled={commentSaving || !newComment.trim()}
+                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-sm"
+              >
+                {commentSaving ? 'Adding...' : 'Add Comment'}
+              </button>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  closeTaskDetails()
+                  openEdit(selectedTask)
+                }}
+                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-sm"
+              >
+                Edit Task
+              </button>
+
+              <button
+                type="button"
+                onClick={closeTaskDetails}
+                className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-sm"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create / Edit Modal */}
+      {showForm && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSubmit}
+            className="w-full max-w-xl my-auto p-6 rounded-2xl bg-[#171225] border border-white/10 space-y-4"
+          >
+            <div className="flex justify-between items-center">
+              <h2 className="text-xl font-bold">
+                {editingId ? 'Edit Task' : 'Create New Task'}
+              </h2>
+
+              <button type="button" onClick={resetForm}>
+                <X />
+              </button>
+            </div>
+
+            <div>
+              <label className="text-sm text-gray-300">Task Title *</label>
+              <input
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Enter task title"
+                className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-sm text-gray-300">Project *</label>
+              <select
+                required
+                value={projectId}
+                onChange={(e) => setProjectId(e.target.value)}
+                className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
+              >
+                <option value="">Select Project</option>
+                {projects.map(project => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+              {projects.length === 0 && (
+                <p className="text-xs text-amber-400 mt-2">
+                  Create a project before adding tasks.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="text-sm text-gray-300">Description</label>
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Describe the task..."
+                rows={3}
+                className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none resize-none"
+              />
+            </div>
+
+            <div>
+              <label className="text-sm text-gray-300">Assign To</label>
+              <input
+                value={assignedTo}
+                onChange={(e) => setAssignedTo(e.target.value)}
+                placeholder="Enter team member name"
+                className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-sm text-gray-300">Priority</label>
+                <select
+                  value={priority}
+                  onChange={(e) => setPriority(e.target.value as Task['priority'])}
+                  className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="text-sm text-gray-300">Status</label>
+                <select
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as Task['status'])}
+                  className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
+                >
+                  <option value="To Do">To Do</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-sm text-gray-300">Due Date</label>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
+              />
+            </div>
+
+            <div className="flex gap-3 pt-2">
+              <button
+                type="button"
+                onClick={resetForm}
+                className="flex-1 p-3 rounded-xl bg-white/10 hover:bg-white/15"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="submit"
+                disabled={saving || projects.length === 0}
+                className="flex-1 p-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
+              >
+                {saving ? 'Saving...' : editingId ? 'Update Task' : 'Create Task'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default Tasks

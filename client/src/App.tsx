@@ -1,5 +1,5 @@
-
 import { useEffect, useState } from 'react'
+import { useAuth } from '@clerk/react'
 import {
   LayoutDashboard,
   MessageSquare,
@@ -12,6 +12,12 @@ import {
   Users,
   Menu,
   X,
+  ClipboardList,
+  CheckCircle2,
+  Clock,
+  Circle,
+  ListTodo,
+  ArrowRight
 } from 'lucide-react'
 
 import Messages from './pages/Messages'
@@ -19,6 +25,7 @@ import Projects from './pages/Projects'
 import Meetings from './pages/Meetings'
 import AIAssistant from './pages/AIAssistant'
 import SettingsPage from './pages/Settings'
+import Tasks from './pages/Tasks'
 
 const menuItems = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -27,6 +34,7 @@ const menuItems = [
   { name: 'Meetings', icon: CalendarDays },
   { name: 'AI Assistant', icon: Bot },
   { name: 'Settings', icon: Settings },
+  { name: 'Tasks', icon: ClipboardList }
 ]
 
 type Project = {
@@ -34,69 +42,211 @@ type Project = {
   status: string
 }
 
-function Overview({ onNavigate }: { onNavigate: (page: string) => void }) {
+type Task = {
+  id: number
+  title: string
+  description?: string
+  status: 'To Do' | 'In Progress' | 'Completed'
+  priority: 'Low' | 'Medium' | 'High'
+  project_name?: string
+  due_date: string | null
+}
+
+function Overview({
+  onNavigate
+}: {
+  onNavigate: (page: string) => void
+}) {
+  const { getToken } = useAuth()
   const [projects, setProjects] = useState<Project[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    async function fetchProjects() {
-      try {
-        const response = await fetch('http://127.0.0.1:5000/api/projects')
+    let isMounted = true
 
-        if (!response.ok) {
-          throw new Error('Could not load projects')
+    async function fetchDashboardData() {
+    try {
+      const token = await getToken()
+
+      const headers: Record<string, string> = token
+        ? { Authorization: `Bearer ${token}` }
+        : {}
+
+      const [projectResponse, taskResponse] = await Promise.all([
+        fetch('http://127.0.0.1:5000/api/projects', { headers }),
+        fetch('http://127.0.0.1:5000/api/tasks', { headers })
+      ])
+
+        if (!projectResponse.ok) {
+          throw new Error('Failed to load projects')
         }
 
-        const data = await response.json()
-        setProjects(Array.isArray(data.projects) ? data.projects : [])
-      } catch {
-        setError('Unable to load project summaries. Please check that the backend server is running.')
+        if (!taskResponse.ok) {
+          throw new Error('Failed to load tasks')
+        }
+
+        const projectData = await projectResponse.json()
+        const taskData = await taskResponse.json()
+
+        if (!Array.isArray(projectData.projects)) {
+          throw new Error('Invalid projects response')
+        }
+
+        if (!Array.isArray(taskData.tasks)) {
+          throw new Error('Invalid tasks response')
+        }
+
+        if (isMounted) {
+          setProjects(projectData.projects)
+          setTasks(taskData.tasks)
+          setError('')
+        }
+
+      } catch (err) {
+        if (isMounted) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load dashboard data'
+          )
+        }
       } finally {
-        setLoading(false)
+        if (isMounted) {
+          setLoading(false)
+        }
       }
     }
 
-    fetchProjects()
-  }, [])
+    fetchDashboardData()
 
-  const stats = [
+    return () => {
+      isMounted = false
+    }
+  }, [getToken])
+
+  // Task Statistics
+  const pendingCount = tasks.filter(
+    task => task.status !== 'Completed'
+  ).length
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+
+  const overdueCount = tasks.filter(task => {
+    if (!task.due_date || task.status === 'Completed') {
+      return false
+    }
+
+    const dueDate = new Date(task.due_date)
+    dueDate.setHours(0, 0, 0, 0)
+
+    return dueDate < today
+  }).length
+
+  const completedCount = tasks.filter(
+    task => task.status === 'Completed'
+  ).length
+
+  // Task Completion Percentage
+
+  const completionPercentage = tasks.length > 0
+    ? Math.round((completedCount / tasks.length) * 100)
+    : 0
+
+  // Project Statistics
+
+  const planningProjects = projects.filter(
+    project => project.status?.toLowerCase() === 'planning'
+  ).length
+
+  const inProgressProjects = projects.filter(
+    project => project.status?.toLowerCase() === 'in progress'
+  ).length
+
+  const completedProjects = projects.filter(
+    project => project.status?.toLowerCase() === 'completed'
+  ).length
+
+  const totalProjects = projects.length
+
+  const getProjectPercentage = (count: number) =>
+    totalProjects > 0
+      ? Math.round((count / totalProjects) * 100)
+      : 0
+
+  const projectStats = [
     {
       title: 'Total Projects',
       value: projects.length,
-      icon: FolderKanban,
+      icon: FolderKanban
     },
     {
       title: 'Completed Projects',
       value: projects.filter(
-        (project) => project.status?.toLowerCase() === 'completed'
+        project => project.status?.toLowerCase() === 'completed'
       ).length,
-      icon: LayoutDashboard,
+      icon: CheckCircle2
     },
     {
       title: 'In Progress Projects',
       value: projects.filter(
-        (project) => project.status?.toLowerCase() === 'in progress'
+        project => project.status?.toLowerCase() === 'in progress'
       ).length,
-      icon: CalendarDays,
+      icon: Clock
     },
     {
       title: 'Planning Projects',
       value: projects.filter(
-        (project) => project.status?.toLowerCase() === 'planning'
+        project => project.status?.toLowerCase() === 'planning'
       ).length,
-      icon: Users,
-    },
+      icon: Users
+    }
   ]
+
+  // Task Statistics Cards
+
+  const taskStats = [
+  { 
+    title: 'Total Tasks', 
+    value: tasks.length, 
+    icon: ListTodo 
+  },
+  { title: 'Completed Tasks', 
+    value: completedCount, 
+    icon: CheckCircle2 
+  },
+  { 
+    title: 'Pending Tasks', 
+    value: pendingCount, 
+    icon: Clock 
+  },
+  { 
+    title: 'Overdue Tasks', 
+    value: overdueCount, 
+    icon: Circle 
+  }
+]
+
+  const recentTasks = tasks.slice(0, 5)
 
   return (
     <div className="space-y-6">
+
+      {/* Welcome Section */}
+
       <div>
-        <h2 className="text-2xl font-bold">Welcome to CollabAI 👋</h2>
+        <h2 className="text-2xl font-bold">
+          Welcome to CollabAI 👋
+        </h2>
+
         <p className="text-gray-400 mt-2">
           Your team's workspace for smarter collaboration.
         </p>
       </div>
+
+      {/* Error Message */}
 
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm">
@@ -104,43 +254,322 @@ function Overview({ onNavigate }: { onNavigate: (page: string) => void }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-        {stats.map((item) => {
-          const Icon = item.icon
+      {/* Project Overview */}
 
-          return (
-            <div
-              key={item.title}
-              className="p-5 rounded-2xl bg-[#171225] border border-white/10"
-            >
-              <div className="flex justify-between text-gray-400 gap-2">
-                <span>{item.title}</span>
-                <Icon size={20} className="text-violet-400" />
+      <div>
+        <h3 className="text-lg font-semibold mb-4">
+          Project Overview
+        </h3>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+
+          {projectStats.map(item => {
+            const Icon = item.icon
+
+            return (
+              <div
+                key={item.title}
+                className="p-5 rounded-2xl bg-[#171225] border border-white/10"
+              >
+
+                <div className="flex justify-between text-gray-400 gap-2">
+                  <span>{item.title}</span>
+
+                  <Icon
+                    size={20}
+                    className="text-violet-400"
+                  />
+                </div>
+
+                <h3 className="text-3xl font-bold mt-4">
+                  {loading ? '...' : item.value}
+                </h3>
+
               </div>
+            )
+          })}
 
-              <h3 className="text-3xl font-bold mt-4">
-                {loading ? '...' : item.value}
-              </h3>
-            </div>
-          )
-        })}
+        </div>
       </div>
 
+      {/* Project Progress Overview */}
+
       <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-        <h3 className="text-lg font-semibold mb-4">Quick Access</h3>
+
+        <h3 className="text-lg font-semibold mb-5">
+          Project Progress Overview
+        </h3>
+
+        {loading ? (
+          <p className="text-gray-400">Loading project progress...</p>
+        ) : totalProjects === 0 ? (
+          <p className="text-gray-400">No projects available yet.</p>
+        ) : (
+          <div className="space-y-5">
+
+            {[
+              {
+                title: 'Planning',
+                count: planningProjects,
+                color: 'bg-yellow-400'
+              },
+              {
+                title: 'In Progress',
+                count: inProgressProjects,
+                color: 'bg-blue-500'
+              },
+              {
+                title: 'Completed',
+                count: completedProjects,
+                color: 'bg-green-500'
+              }
+            ].map(item => (
+              <div key={item.title}>
+
+                <div className="flex justify-between mb-2 text-sm">
+                  <span className="text-gray-300">{item.title}</span>
+
+                  <span className="text-gray-400">
+                    {item.count} ({getProjectPercentage(item.count)}%)
+                  </span>
+                </div>
+
+                <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full ${item.color} rounded-full transition-all duration-500`}
+                    style={{
+                      width: `${getProjectPercentage(item.count)}%`
+                    }}
+                  />
+                </div>
+
+              </div>
+            ))}
+
+          </div>
+        )}
+
+        <p className="text-sm text-gray-400 mt-5">
+          Total: {loading ? '...' : totalProjects} projects
+        </p>
+
+      </div>
+      
+      {/* Task Overview */}
+
+      <div>
+
+        <div className="flex justify-between items-center mb-4">
+
+          <h3 className="text-lg font-semibold">
+            Task Overview
+          </h3>
+
+          <button
+            onClick={() => onNavigate('Tasks')}
+            className="text-violet-400 text-sm hover:text-violet-300"
+          >
+            View All Tasks →
+          </button>
+
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+
+          {taskStats.map(item => {
+            const Icon = item.icon
+
+            return (
+              <div
+                key={item.title}
+                className="p-5 rounded-2xl bg-[#171225] border border-white/10"
+              >
+
+                <div className="flex justify-between text-gray-400 gap-2">
+
+                  <span>{item.title}</span>
+
+                  <Icon
+                    size={20}
+                    className="text-violet-400"
+                  />
+
+                </div>
+
+                <h3 className="text-3xl font-bold mt-4">
+                  {loading ? '...' : item.value}
+                </h3>
+
+              </div>
+            )
+          })}
+
+        </div>
+
+      </div>
+
+      {/* Task Completion Progress */}
+
+      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
+
+        <div className="flex justify-between items-center mb-4">
+
+          <h3 className="text-lg font-semibold">
+            Task Completion Progress
+          </h3>
+
+          <span className="text-violet-400 font-semibold">
+            {loading ? '...' : `${completionPercentage}%`}
+          </span>
+
+        </div>
+
+        <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+
+          <div
+            className="h-full bg-violet-600 rounded-full transition-all duration-500"
+            style={{
+              width: `${completionPercentage}%`
+            }}
+          />
+
+        </div>
+
+        <p className="text-sm text-gray-400 mt-3">
+          {loading
+            ? 'Loading progress...'
+            : `${completedCount} of ${tasks.length} tasks completed`}
+        </p>
+
+      </div>
+
+      {/* Recent Tasks */}
+
+      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
+
+        <div className="flex justify-between items-center mb-5">
+
+          <h3 className="text-lg font-semibold">
+            Recent Tasks
+          </h3>
+
+          <button
+            onClick={() => onNavigate('Tasks')}
+            className="text-violet-400 text-sm hover:text-violet-300"
+          >
+            View All →
+          </button>
+
+        </div>
+
+        {loading ? (
+
+          <p className="text-gray-400">
+            Loading tasks...
+          </p>
+
+        ) : recentTasks.length === 0 ? (
+
+          <p className="text-gray-400">
+            No tasks available. Create your first task.
+          </p>
+
+        ) : (
+
+          <div className="space-y-3">
+
+            {recentTasks.map(task => (
+
+              <div
+                key={task.id}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white/5 border border-white/10"
+              >
+
+                <div>
+
+                  <h4 className="font-medium">
+                    {task.title}
+                  </h4>
+
+                  <p className="text-sm text-gray-400 mt-1">
+                    {task.project_name || 'Project'}
+                  </p>
+
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap">
+
+                  <span
+                    className={`text-xs px-3 py-1 rounded-full ${
+                      task.priority === 'High'
+                        ? 'bg-red-500/10 text-red-400'
+                        : task.priority === 'Medium'
+                        ? 'bg-yellow-500/10 text-yellow-400'
+                        : 'bg-green-500/10 text-green-400'
+                    }`}
+                  >
+                    {task.priority}
+                  </span>
+
+                  <span
+                    className={`text-xs px-3 py-1 rounded-full ${
+                      task.status === 'Completed'
+                        ? 'bg-green-500/10 text-green-400'
+                        : task.status === 'In Progress'
+                        ? 'bg-blue-500/10 text-blue-400'
+                        : 'bg-white/10 text-gray-300'
+                    }`}
+                  >
+                    {task.status}
+                  </span>
+
+                </div>
+
+              </div>
+
+            ))}
+
+          </div>
+
+        )}
+
+      </div>
+
+      {/* Quick Access */}
+
+      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
+
+        <h3 className="text-lg font-semibold mb-4">
+          Quick Access
+        </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {['Projects', 'Messages', 'Meetings', 'AI Assistant'].map((page) => (
+
+          {[
+            'Projects',
+            'Messages',
+            'Meetings',
+            'AI Assistant',
+            'Tasks'
+          ].map(page => (
+
             <button
               key={page}
               onClick={() => onNavigate(page)}
-              className="p-4 text-left rounded-xl bg-white/5 hover:bg-violet-600/20 border border-white/10"
+              className="p-4 text-left rounded-xl bg-white/5 hover:bg-violet-600/20 border border-white/10 flex justify-between items-center"
             >
-              {page} →
+              {page}
+
+              <ArrowRight size={18} />
+
             </button>
+
           ))}
+
         </div>
+
       </div>
+
     </div>
   )
 }
@@ -154,14 +583,22 @@ function App() {
     switch (activeMenu) {
       case 'Messages':
         return <Messages />
+
       case 'Projects':
         return <Projects initialSearch={search} />
+
+      case 'Tasks':
+        return <Tasks />
+
       case 'Meetings':
         return <Meetings />
+
       case 'AI Assistant':
         return <AIAssistant />
+
       case 'Settings':
         return <SettingsPage />
+
       default:
         return <Overview onNavigate={setActiveMenu} />
     }
@@ -169,6 +606,9 @@ function App() {
 
   return (
     <div className="min-h-screen bg-[#0b0814] text-white flex">
+
+      {/* Mobile Sidebar Overlay */}
+
       {sidebarOpen && (
         <button
           onClick={() => setSidebarOpen(false)}
@@ -177,6 +617,8 @@ function App() {
         />
       )}
 
+      {/* Sidebar */}
+
       <aside
         className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#110d1d] border-r border-white/10 p-5 flex flex-col transition-transform ${
           sidebarOpen
@@ -184,8 +626,12 @@ function App() {
             : '-translate-x-full lg:translate-x-0'
         }`}
       >
+
         <div className="flex items-center justify-between mb-10">
-          <h1 className="text-2xl font-bold text-violet-400">CollabAI</h1>
+
+          <h1 className="text-2xl font-bold text-violet-400">
+            CollabAI
+          </h1>
 
           <button
             onClick={() => setSidebarOpen(false)}
@@ -193,12 +639,18 @@ function App() {
           >
             <X />
           </button>
+
         </div>
 
-        <p className="text-xs uppercase text-gray-500 mb-4">Workspace</p>
+        <p className="text-xs uppercase text-gray-500 mb-4">
+          Workspace
+        </p>
+
+        {/* Navigation */}
 
         <nav className="space-y-2">
-          {menuItems.map((item) => {
+
+          {menuItems.map(item => {
             const Icon = item.icon
 
             return (
@@ -214,25 +666,45 @@ function App() {
                     : 'text-gray-400 hover:bg-white/5 hover:text-white'
                 }`}
               >
+
                 <Icon size={19} />
+
                 {item.name}
+
               </button>
             )
           })}
+
         </nav>
 
+        {/* Sidebar Footer */}
+
         <div className="mt-auto p-4 rounded-xl bg-violet-600/10 border border-violet-500/20">
+
           <Bot className="text-violet-400 mb-2" />
-          <p className="font-medium">CollabAI Workspace</p>
+
+          <p className="font-medium">
+            CollabAI Workspace
+          </p>
+
           <p className="text-xs text-gray-400 mt-1">
             Work better together.
           </p>
+
         </div>
+
       </aside>
 
+      {/* Main Content */}
+
       <main className="flex-1 min-w-0">
+
+        {/* Header */}
+
         <header className="min-h-20 px-5 lg:px-8 border-b border-white/10 flex items-center justify-between gap-4">
+
           <div className="flex items-center gap-3">
+
             <button
               onClick={() => setSidebarOpen(true)}
               className="lg:hidden"
@@ -241,38 +713,61 @@ function App() {
             </button>
 
             <div>
-              <h2 className="text-lg font-semibold">{activeMenu}</h2>
+
+              <h2 className="text-lg font-semibold">
+                {activeMenu}
+              </h2>
+
               <p className="text-xs text-gray-500">
                 Your collaboration workspace
               </p>
+
             </div>
+
           </div>
 
+          {/* Header Search */}
+
           <div className="flex items-center gap-3">
+
             <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#171225] border border-white/10">
-              <Search size={17} className="text-gray-400" />
+
+              <Search
+                size={17}
+                className="text-gray-400"
+              />
 
               <input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={e => setSearch(e.target.value)}
                 onFocus={() => setActiveMenu('Projects')}
                 placeholder="Search projects..."
                 className="bg-transparent outline-none text-sm w-40"
               />
+
             </div>
 
-            <Bell size={20} className="text-gray-400" />
+            <Bell
+              size={20}
+              className="text-gray-400"
+            />
 
             <div className="w-9 h-9 rounded-full bg-violet-600 flex items-center justify-center">
               N
             </div>
+
           </div>
+
         </header>
+
+        {/* Page Content */}
 
         <section className="p-5 lg:p-8">
           {renderPage()}
         </section>
+
       </main>
+
     </div>
   )
 }

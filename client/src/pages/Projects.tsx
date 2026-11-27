@@ -1,4 +1,4 @@
-
+import { useAuth } from '@clerk/react'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   Plus,
@@ -31,6 +31,7 @@ type ProjectsProps = {
 }
 
 function Projects({ initialSearch = '' }: ProjectsProps) {
+  const { getToken } = useAuth()
   const [search, setSearch] = useState(initialSearch)
   const [filter, setFilter] = useState('All')
   const [projects, setProjects] = useState<Project[]>([])
@@ -57,7 +58,13 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
       setLoading(true)
       setError('')
 
-      const response = await fetch(API_URL)
+      const token = await getToken()
+
+      const response = await fetch(API_URL, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
 
       if (!response.ok) {
         throw new Error('Unable to load projects')
@@ -160,12 +167,15 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
 
       const isEditing = editingId !== null
 
+      const token = await getToken()
+
       const response = await fetch(
         isEditing ? `${API_URL}/${editingId}` : API_URL,
         {
           method: isEditing ? 'PUT' : 'POST',
           headers: {
             'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(projectData),
         }
@@ -199,8 +209,13 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
     try {
       setError('')
 
+      const token = await getToken()
+
       const response = await fetch(`${API_URL}/${project.id}`, {
         method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       })
 
       const result = await response.json()
