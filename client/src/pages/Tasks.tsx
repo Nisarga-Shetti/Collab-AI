@@ -317,6 +317,7 @@ async function deleteComment(commentId: number) {
     try {
       const response = await fetch(`${API}/tasks/${id}`, {
         method: 'DELETE',
+        headers: await getAuthHeaders(),
       })
 
       const result = await response.json()
