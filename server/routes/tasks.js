@@ -4,6 +4,23 @@ const router = express.Router();
 console.log('TASKS ROUTE FILE LOADED');
 const db = require('../db');
 
+const { getAuth } = require('@clerk/express');
+
+// Require authentication for all task and comment routes
+router.use((req, res, next) => {
+    const { userId } = getAuth(req);
+
+    if (!userId) {
+        return res.status(401).json({
+            success: false,
+            message: 'Please sign in to access tasks'
+        });
+    }
+
+    req.userId = userId;
+    next();
+});
+
 // Get all tasks
 router.get('/', (req, res) => {
     const { project_id, status, priority, search } = req.query;
@@ -12,7 +29,7 @@ router.get('/', (req, res) => {
         SELECT tasks.*, projects.name AS project_name
         FROM tasks
         INNER JOIN projects ON tasks.project_id = projects.id
-        WHERE 1 = 1
+        WHERE projects.user_id = ?
     `;
 
     const values = [];
