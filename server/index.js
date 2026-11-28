@@ -1,4 +1,6 @@
+
 require('dotenv').config();
+
 console.log('Publishable key length:', process.env.CLERK_PUBLISHABLE_KEY?.length);
 console.log('Publishable key prefix:', process.env.CLERK_PUBLISHABLE_KEY?.substring(0, 7));
 console.log('Secret key exists:', !!process.env.CLERK_SECRET_KEY);
@@ -15,35 +17,40 @@ console.log('Clerk secret key loaded:', !!process.env.CLERK_SECRET_KEY);
 
 const clerkKey = process.env.CLERK_PUBLISHABLE_KEY;
 
+// Clerk key availability check
 app.use((req, res, next) => {
-  console.log('Clerk key available at request:', !!clerkKey);
-  console.log('Clerk key length at request:', clerkKey?.length);
-  next();
+    console.log('Clerk key available at request:', !!clerkKey);
+    console.log('Clerk key length at request:', clerkKey?.length);
+    next();
 });
 
+// Clerk authentication middleware
 app.use(clerkMiddleware({
-  publishableKey: clerkKey
+    publishableKey: clerkKey
 }));
 
+// Common middleware
 app.use(cors());
 app.use(express.json());
 
+// API request logging
 app.use((req, res, next) => {
     console.log('API REQUEST:', req.method, req.originalUrl);
     next();
 });
 
+// Import routes
 const projectsRoute = require('./routes/projects');
 const tasksRoute = require('./routes/tasks');
-
 const activityRoute = require('./routes/activity');
+const notificationsRoute = require('./routes/notifications');
 
 // Home route
 app.get('/', (req, res) => {
-  res.json({
-    success: true,
-    message: 'Welcome to CollabAI Backend!'
-  });
+    res.json({
+        success: true,
+        message: 'Welcome to CollabAI Backend!'
+    });
 });
 
 // Protected route - requires Clerk login
@@ -66,18 +73,26 @@ app.get('/api/protected', (req, res) => {
 
 // Health check
 app.get('/api/health', (req, res) => {
-  res.json({
-    success: true,
-    message: 'CollabAI API is working!'
-  });
+    res.json({
+        success: true,
+        message: 'CollabAI API is working!'
+    });
 });
 
 // Projects API - support both URLs
 app.use('/api/projects', projectsRoute);
 app.use('/api/project', projectsRoute);
+
+// Tasks API
 app.use('/api/tasks', tasksRoute);
+
+// Activity Feed API
 app.use('/api/activity', activityRoute);
 
+// Notifications API
+app.use('/api/notifications', notificationsRoute);
+
+// Direct task test route
 app.get('/api/tasks/test-direct', (req, res) => {
     res.json({
         success: true,
@@ -87,5 +102,5 @@ app.get('/api/tasks/test-direct', (req, res) => {
 
 // Start server
 app.listen(PORT, () => {
-  console.log(`CollabAI server running at http://127.0.0.1:${PORT}`);
+    console.log(`CollabAI server running at http://127.0.0.1:${PORT}`);
 });
