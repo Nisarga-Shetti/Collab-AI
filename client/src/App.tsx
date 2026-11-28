@@ -13,6 +13,7 @@ import {
   Menu,
   X,
   ClipboardList,
+  Activity as ActivityIcon,
   CheckCircle2,
   Clock,
   Circle,
@@ -26,6 +27,7 @@ import Meetings from './pages/Meetings'
 import AIAssistant from './pages/AIAssistant'
 import SettingsPage from './pages/Settings'
 import Tasks from './pages/Tasks'
+import Activity from './pages/Activity'
 
 const menuItems = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -34,7 +36,8 @@ const menuItems = [
   { name: 'Meetings', icon: CalendarDays },
   { name: 'AI Assistant', icon: Bot },
   { name: 'Settings', icon: Settings },
-  { name: 'Tasks', icon: ClipboardList }
+  { name: 'Tasks', icon: ClipboardList },
+  { name: 'Activity Feed', icon: ActivityIcon }
 ]
 
 type Project = {
@@ -590,6 +593,9 @@ function App() {
       case 'Tasks':
         return <Tasks />
 
+      case 'Activity Feed': 
+        return <Activity />
+        
       case 'Meetings':
         return <Meetings />
 

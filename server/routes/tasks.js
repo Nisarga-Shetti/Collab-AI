@@ -2,11 +2,36 @@ const express = require('express');
 const router = express.Router();
 
 console.log('TASKS ROUTE FILE LOADED');
-const db = require('../db');
 
+const db = require('../db');
 const { getAuth } = require('@clerk/express');
 
-// Require authentication for all task and comment routes
+// ==========================================
+// ACTIVITY LOGGING FUNCTION
+// ==========================================
+
+function logActivity(userId, projectId, taskId, action, description) {
+    const sql = `
+        INSERT INTO activity_logs
+        (user_id, project_id, task_id, action, description)
+        VALUES (?, ?, ?, ?, ?)
+    `;
+
+    db.query(
+        sql,
+        [userId, projectId, taskId || null, action, description],
+        (err) => {
+            if (err) {
+                console.error('Activity log error:', err.message);
+            }
+        }
+    );
+}
+
+// ==========================================
+// AUTHENTICATION
+// ==========================================
+
 router.use((req, res, next) => {
     const { userId } = getAuth(req);
 
@@ -21,7 +46,10 @@ router.use((req, res, next) => {
     next();
 });
 
-// Get all tasks
+// ==========================================
+// GET ALL TASKS
+// ==========================================
+
 router.get('/', (req, res) => {
     const { project_id, status, priority, search } = req.query;
 
@@ -59,6 +87,7 @@ router.get('/', (req, res) => {
     db.query(sql, values, (err, results) => {
         if (err) {
             console.error('Get tasks error:', err.message);
+
             return res.status(500).json({
                 success: false,
                 message: 'Could not load tasks'
@@ -73,8 +102,10 @@ router.get('/', (req, res) => {
     });
 });
 
+// ==========================================
+// CREATE TASK
+// ==========================================
 
-// Create a new task
 router.post('/', (req, res) => {
     const {
         project_id,
@@ -113,12 +144,14 @@ router.post('/', (req, res) => {
         });
     }
 
-        db.query(
+    // Verify project ownership
+    db.query(
         'SELECT id FROM projects WHERE id = ? AND user_id = ?',
         [project_id, req.userId],
         (projectErr, projects) => {
             if (projectErr) {
                 console.error('Project ownership check error:', projectErr.message);
+
                 return res.status(500).json({
                     success: false,
                     message: 'Could not verify project'
@@ -132,46 +165,62 @@ router.post('/', (req, res) => {
                 });
             }
 
-            // Existing task INSERT code will go here.
-        }
-    );
-    
-    const sql = `
-        INSERT INTO tasks
-        (project_id, title, description, assigned_to,
-         priority, status, due_date)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-    `;
+            const sql = `
+                INSERT INTO tasks
+                (
+                    project_id,
+                    title,
+                    description,
+                    assigned_to,
+                    priority,
+                    status,
+                    due_date
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            `;
 
-    const values = [
-        project_id,
-        title.trim(),
-        description || '',
-        assigned_to || null,
-        taskPriority,
-        taskStatus,
-        due_date || null
-    ];
+            const values = [
+                project_id,
+                title.trim(),
+                description || '',
+                assigned_to || null,
+                taskPriority,
+                taskStatus,
+                due_date || null
+            ];
 
-    db.query(sql, values, (err, result) => {
-        if (err) {
-            console.error('Create task error:', err.message);
-            return res.status(500).json({
-                success: false,
-                message: 'Could not create task'
+            db.query(sql, values, (err, result) => {
+                if (err) {
+                    console.error('Create task error:', err.message);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not create task'
+                    });
+                }
+
+                logActivity(
+                    req.userId,
+                    project_id,
+                    result.insertId,
+                    'task_created',
+                    `Created task "${title.trim()}"`
+                );
+
+                res.status(201).json({
+                    success: true,
+                    message: 'Task created successfully',
+                    id: result.insertId
+                });
             });
         }
-
-        res.status(201).json({
-            success: true,
-            message: 'Task created successfully',
-            id: result.insertId
-        });
-    });
+    );
 });
 
+// ==========================================
+// UPDATE TASK
+// ==========================================
 
-// Update a task
 router.put('/:id', (req, res) => {
     const { id } = req.params;
 
@@ -211,17 +260,28 @@ router.put('/:id', (req, res) => {
 
     const sql = `
         UPDATE tasks
-        SET project_id = ?,
-            title = ?,
-            description = ?,
-            assigned_to = ?,
-            priority = ?,
-            status = ?,
-            due_date = ?
-        WHERE id = ?
+        INNER JOIN projects AS destination_project
+            ON destination_project.id = ?
+            AND destination_project.user_id = ?
+        SET tasks.project_id = ?,
+            tasks.title = ?,
+            tasks.description = ?,
+            tasks.assigned_to = ?,
+            tasks.priority = ?,
+            tasks.status = ?,
+            tasks.due_date = ?
+        WHERE tasks.id = ?
+          AND EXISTS (
+              SELECT 1
+              FROM projects AS current_project
+              WHERE current_project.id = tasks.project_id
+                AND current_project.user_id = ?
+          )
     `;
 
     const values = [
+        project_id,
+        req.userId,
         project_id,
         title.trim(),
         description || '',
@@ -229,12 +289,14 @@ router.put('/:id', (req, res) => {
         priority,
         status,
         due_date || null,
-        id
+        id,
+        req.userId
     ];
 
     db.query(sql, values, (err, result) => {
         if (err) {
             console.error('Update task error:', err.message);
+
             return res.status(500).json({
                 success: false,
                 message: 'Could not update task'
@@ -248,6 +310,14 @@ router.put('/:id', (req, res) => {
             });
         }
 
+        logActivity(
+            req.userId,
+            project_id,
+            id,
+            'task_updated',
+            `Updated task "${title.trim()}"`
+        );
+
         res.json({
             success: true,
             message: 'Task updated successfully'
@@ -255,55 +325,109 @@ router.put('/:id', (req, res) => {
     });
 });
 
+// ==========================================
+// DELETE TASK
+// ==========================================
 
-// Delete a task
 router.delete('/:id', (req, res) => {
     const { id } = req.params;
 
+    // Retrieve task details before deletion
     db.query(
-        'DELETE FROM tasks WHERE id = ?',
-        [id],
-        (err, result) => {
-            if (err) {
-                console.error('Delete task error:', err.message);
+        `
+        SELECT tasks.project_id, tasks.title
+        FROM tasks
+        INNER JOIN projects ON tasks.project_id = projects.id
+        WHERE tasks.id = ?
+          AND projects.user_id = ?
+        `,
+        [id, req.userId],
+        (selectErr, tasks) => {
+            if (selectErr) {
+                console.error('Find task error:', selectErr.message);
+
                 return res.status(500).json({
                     success: false,
-                    message: 'Could not delete task'
+                    message: 'Could not find task'
                 });
             }
 
-            if (result.affectedRows === 0) {
+            if (tasks.length === 0) {
                 return res.status(404).json({
                     success: false,
                     message: 'Task not found'
                 });
             }
 
-            res.json({
-                success: true,
-                message: 'Task deleted successfully'
-            });
+            const task = tasks[0];
+
+            db.query(
+                `
+                DELETE tasks
+                FROM tasks
+                INNER JOIN projects ON tasks.project_id = projects.id
+                WHERE tasks.id = ?
+                  AND projects.user_id = ?
+                `,
+                [id, req.userId],
+                (err, result) => {
+                    if (err) {
+                        console.error('Delete task error:', err.message);
+
+                        return res.status(500).json({
+                            success: false,
+                            message: 'Could not delete task'
+                        });
+                    }
+
+                    if (result.affectedRows === 0) {
+                        return res.status(404).json({
+                            success: false,
+                            message: 'Task not found'
+                        });
+                    }
+
+                    logActivity(
+                        req.userId,
+                        task.project_id,
+                        id,
+                        'task_deleted',
+                        `Deleted task "${task.title}"`
+                    );
+
+                    res.json({
+                        success: true,
+                        message: 'Task deleted successfully'
+                    });
+                }
+            );
         }
     );
 });
 
+// ==========================================
+// GET COMMENTS
+// ==========================================
 
-// Get comments for a task
 router.get('/:id/comments', (req, res) => {
     const { id } = req.params;
 
     const sql = `
         SELECT task_comments.*
         FROM task_comments
-        INNER JOIN tasks ON task_comments.task_id = tasks.id
-        INNER JOIN projects ON tasks.project_id = projects.id
+        INNER JOIN tasks
+            ON task_comments.task_id = tasks.id
+        INNER JOIN projects
+            ON tasks.project_id = projects.id
         WHERE task_comments.task_id = ?
-        AND projects.user_id = ?
-        ORDER BY task_comments.created_at ASC`;
+          AND projects.user_id = ?
+        ORDER BY task_comments.created_at ASC
+    `;
 
     db.query(sql, [id, req.userId], (err, results) => {
         if (err) {
             console.error('Get comments error:', err.message);
+
             return res.status(500).json({
                 success: false,
                 message: 'Could not load comments'
@@ -318,8 +442,10 @@ router.get('/:id/comments', (req, res) => {
     });
 });
 
+// ==========================================
+// ADD COMMENT
+// ==========================================
 
-// Add a comment to a task
 router.post('/:id/comments', (req, res) => {
     const { id } = req.params;
     const { comment, author_name } = req.body;
@@ -331,18 +457,21 @@ router.post('/:id/comments', (req, res) => {
         });
     }
 
+    // Verify task ownership and retrieve project ID
     db.query(
         `
-        SELECT tasks.id
+        SELECT tasks.id, tasks.project_id
         FROM tasks
-        INNER JOIN projects ON tasks.project_id = projects.id
-        WHERE tasks.id = ? AND projects.user_id = ?
+        INNER JOIN projects
+            ON tasks.project_id = projects.id
+        WHERE tasks.id = ?
+          AND projects.user_id = ?
         `,
         [id, req.userId],
-
         (err, tasks) => {
             if (err) {
                 console.error('Check task error:', err.message);
+
                 return res.status(500).json({
                     success: false,
                     message: 'Could not verify task'
@@ -368,11 +497,20 @@ router.post('/:id/comments', (req, res) => {
                 (err, result) => {
                     if (err) {
                         console.error('Add comment error:', err.message);
+
                         return res.status(500).json({
                             success: false,
                             message: 'Could not add comment'
                         });
                     }
+
+                    logActivity(
+                        req.userId,
+                        tasks[0].project_id,
+                        id,
+                        'comment_added',
+                        `Added a comment to task ID ${id}`
+                    );
 
                     res.status(201).json({
                         success: true,
@@ -385,43 +523,101 @@ router.post('/:id/comments', (req, res) => {
     );
 });
 
+// ==========================================
+// DELETE COMMENT
+// ==========================================
 
-// Delete a comment
 router.delete('/:taskId/comments/:commentId', (req, res) => {
     const { taskId, commentId } = req.params;
 
-    const sql = `
-        DELETE task_comments
+    // Retrieve comment and project details before deletion
+    db.query(
+        `
+        SELECT
+            task_comments.comment,
+            tasks.project_id
         FROM task_comments
-        INNER JOIN tasks ON task_comments.task_id = tasks.id
-        INNER JOIN projects ON tasks.project_id = projects.id
+        INNER JOIN tasks
+            ON task_comments.task_id = tasks.id
+        INNER JOIN projects
+            ON tasks.project_id = projects.id
         WHERE task_comments.id = ?
-        AND task_comments.task_id = ?
-        AND projects.user_id = ?
-    `;
+          AND task_comments.task_id = ?
+          AND projects.user_id = ?
+        `,
+        [commentId, taskId, req.userId],
+        (selectErr, comments) => {
+            if (selectErr) {
+                console.error('Find comment error:', selectErr.message);
 
-    db.query(sql, [commentId, taskId, req.userId], (err, result) => {
-        if (err) {
-            console.error('Delete comment error:', err.message);
-            return res.status(500).json({
-                success: false,
-                message: 'Could not delete comment'
-            });
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not find comment'
+                });
+            }
+
+            if (comments.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Comment not found'
+                });
+            }
+
+            const commentData = comments[0];
+
+            const sql = `
+                DELETE task_comments
+                FROM task_comments
+                INNER JOIN tasks
+                    ON task_comments.task_id = tasks.id
+                INNER JOIN projects
+                    ON tasks.project_id = projects.id
+                WHERE task_comments.id = ?
+                  AND task_comments.task_id = ?
+                  AND projects.user_id = ?
+            `;
+
+            db.query(
+                sql,
+                [commentId, taskId, req.userId],
+                (err, result) => {
+                    if (err) {
+                        console.error('Delete comment error:', err.message);
+
+                        return res.status(500).json({
+                            success: false,
+                            message: 'Could not delete comment'
+                        });
+                    }
+
+                    if (result.affectedRows === 0) {
+                        return res.status(404).json({
+                            success: false,
+                            message: 'Comment not found'
+                        });
+                    }
+
+                    logActivity(
+                        req.userId,
+                        commentData.project_id,
+                        taskId,
+                        'comment_deleted',
+                        `Deleted a comment from task ID ${taskId}`
+                    );
+
+                    res.json({
+                        success: true,
+                        message: 'Comment deleted successfully'
+                    });
+                }
+            );
         }
-
-        if (result.affectedRows === 0) {
-            return res.status(404).json({
-                success: false,
-                message: 'Comment not found'
-            });
-        }
-
-        res.json({
-            success: true,
-            message: 'Comment deleted successfully'
-        });
-    });
+    );
 });
+
+// ==========================================
+// TEST COMMENTS ROUTE
+// ==========================================
 
 router.get('/test-comments', (req, res) => {
     res.json({
