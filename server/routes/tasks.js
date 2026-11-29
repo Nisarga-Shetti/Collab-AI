@@ -289,6 +289,7 @@ router.post('/', (req, res) => {
     );
 });
 
+
 // ==========================================
 // UPDATE TASK
 // ==========================================
@@ -330,103 +331,168 @@ router.put('/:id', (req, res) => {
         });
     }
 
-    const sql = `
-        UPDATE tasks
-        INNER JOIN projects AS destination_project
-            ON destination_project.id = ?
-            AND destination_project.user_id = ?
-        SET tasks.project_id = ?,
-            tasks.title = ?,
-            tasks.description = ?,
-            tasks.assigned_to = ?,
-            tasks.priority = ?,
-            tasks.status = ?,
-            tasks.due_date = ?
+    // Get previous assignee before updating
+    const previousSql = `
+        SELECT tasks.assigned_to
+        FROM tasks
+        INNER JOIN projects
+            ON projects.id = tasks.project_id
         WHERE tasks.id = ?
-          AND EXISTS (
-              SELECT 1
-              FROM projects AS current_project
-              WHERE current_project.id = tasks.project_id
-                AND current_project.user_id = ?
-          )
+          AND projects.user_id = ?
     `;
 
-    const values = [
-        project_id,
-        req.userId,
-        project_id,
-        title.trim(),
-        description || '',
-        assigned_to || null,
-        priority,
-        status,
-        due_date || null,
-        id,
-        req.userId
-    ];
-
-    db.query(sql, values, (err, result) => {
-        if (err) {
-            console.error('Update task error:', err.message);
+    db.query(previousSql, [id, req.userId], (previousErr, previousRows) => {
+        if (previousErr) {
+            console.error('Previous assignee lookup error:', previousErr.message);
 
             return res.status(500).json({
                 success: false,
-                message: 'Could not update task'
+                message: 'Could not retrieve previous task details'
             });
         }
 
-        if (result.affectedRows === 0) {
+        if (previousRows.length === 0) {
             return res.status(404).json({
                 success: false,
                 message: 'Task not found'
             });
         }
 
-        logActivity(
-            req.userId,
-            project_id,
-            id,
-            'task_updated',
-            `Updated task "${title.trim()}"`
-        );
+        const previousAssignee = previousRows[0].assigned_to || null;
+        const newAssignee = assigned_to || null;
 
-        // Create task update notification
-        const notificationSql = `
-            INSERT INTO notifications
-            (user_id, project_id, task_id, title, message, type)
-            VALUES (?, ?, ?, ?, ?, ?)
+        const sql = `
+            UPDATE tasks
+            INNER JOIN projects AS destination_project
+                ON destination_project.id = ?
+                AND destination_project.user_id = ?
+            SET tasks.project_id = ?,
+                tasks.title = ?,
+                tasks.description = ?,
+                tasks.assigned_to = ?,
+                tasks.priority = ?,
+                tasks.status = ?,
+                tasks.due_date = ?
+            WHERE tasks.id = ?
+              AND EXISTS (
+                  SELECT 1
+                  FROM projects AS current_project
+                  WHERE current_project.id = tasks.project_id
+                    AND current_project.user_id = ?
+              )
         `;
 
-        const notificationValues = [
+        const values = [
+            project_id,
             req.userId,
             project_id,
+            title.trim(),
+            description || '',
+            newAssignee,
+            priority,
+            status,
+            due_date || null,
             id,
-            'Task Updated',
-            `You updated the task: "${title.trim()}"`,
-            'task_updated'
+            req.userId
         ];
 
-        db.query(
-            notificationSql,
-            notificationValues,
-            (notificationErr, notificationResult) => {
-                if (notificationErr) {
-                    console.error(
-                        'Task update notification error:',
-                        notificationErr.message
-                    );
-                } else {
-                    console.log(
-                        'Task update notification inserted. ID:',
-                        notificationResult.insertId
-                    );
-                }
-            }
-        );
+        db.query(sql, values, (err, result) => {
+            if (err) {
+                console.error('Update task error:', err.message);
 
-        res.json({
-            success: true,
-            message: 'Task updated successfully'
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not update task'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Task not found'
+                });
+            }
+
+            logActivity(
+                req.userId,
+                project_id,
+                id,
+                'task_updated',
+                `Updated task "${title.trim()}"`
+            );
+
+            // Create task update notification
+            const notificationSql = `
+                INSERT INTO notifications
+                (user_id, project_id, task_id, title, message, type)
+                VALUES (?, ?, ?, ?, ?, ?)
+            `;
+
+            const notificationValues = [
+                req.userId,
+                project_id,
+                id,
+                'Task Updated',
+                `You updated the task: "${title.trim()}"`,
+                'task_updated'
+            ];
+
+            db.query(
+                notificationSql,
+                notificationValues,
+                (notificationErr, notificationResult) => {
+                    if (notificationErr) {
+                        console.error(
+                            'Task update notification error:',
+                            notificationErr.message
+                        );
+                    } else {
+                        console.log(
+                            'Task update notification inserted. ID:',
+                            notificationResult.insertId
+                        );
+                    }
+                }
+            );
+
+            // Create reassignment notification only if assignee changed
+            if (previousAssignee !== newAssignee && newAssignee) {
+                const assignmentSql = `
+                    INSERT INTO notifications
+                    (user_id, project_id, task_id, title, message, type)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                `;
+
+                const assignmentValues = [
+                    req.userId,
+                    project_id,
+                    id,
+                    'Task Reassigned',
+                    `You reassigned "${title.trim()}" from ${
+                        previousAssignee || 'Unassigned'
+                    } to ${newAssignee}.`,
+                    'task_reassigned'
+                ];
+
+                db.query(assignmentSql, assignmentValues, (assignmentErr) => {
+                    if (assignmentErr) {
+                        console.error(
+                            'Task reassignment notification error:',
+                            assignmentErr.message
+                        );
+                    } else {
+                        console.log(
+                            'Task reassignment notification created for:',
+                            newAssignee
+                        );
+                    }
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Task updated successfully'
+            });
         });
     });
 });
