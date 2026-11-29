@@ -44,6 +44,7 @@ const projectsRoute = require('./routes/projects');
 const tasksRoute = require('./routes/tasks');
 const activityRoute = require('./routes/activity');
 const notificationsRoute = require('./routes/notifications');
+const teamRoute = require('./routes/team');
 
 // Home route
 app.get('/', (req, res) => {
