@@ -372,6 +372,11 @@ router.put('/:id', (req, res) => {
                 tasks.assigned_to = ?,
                 tasks.priority = ?,
                 tasks.status = ?,
+                tasks.completed_at = CASE
+                    WHEN ? = 'Completed'
+                    THEN COALESCE(tasks.completed_at, CURRENT_TIMESTAMP)
+                    ELSE NULL
+                END,
                 tasks.due_date = ?
             WHERE tasks.id = ?
               AND EXISTS (
@@ -390,6 +395,7 @@ router.put('/:id', (req, res) => {
             description || '',
             newAssignee,
             priority,
+            status,
             status,
             due_date || null,
             id,
