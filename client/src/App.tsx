@@ -630,30 +630,57 @@ function App() {
     loadNotifications()
   }, [getToken])
 
+  // Mark One Notification as Read
   async function markNotificationAsRead(id: number) {
-  try {
-    const token = await getToken()
+    try {
+      const token = await getToken()
 
-    const response = await fetch(
-      `http://127.0.0.1:5000/api/notifications/${id}/read`,
-      {
-        method: 'PATCH',
-        headers: {
-          Authorization: `Bearer ${token}`
+      const response = await fetch(
+        `http://127.0.0.1:5000/api/notifications/${id}/read`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
         }
+      )
+
+      if (!response.ok) {
+        throw new Error('Failed to mark notification as read')
       }
-    )
 
-    if (!response.ok) {
-      throw new Error('Failed to mark notification as read')
+      await loadNotifications()
+
+    } catch (error) {
+      console.error('Mark notification as read error:', error)
     }
-
-    await loadNotifications()
-
-  } catch (error) {
-    console.error('Mark notification as read error:', error)
   }
-}
+
+  // Mark All Notifications as Read
+  async function markAllNotificationsAsRead() {
+    try {
+      const token = await getToken()
+
+      const response = await fetch(
+        'http://127.0.0.1:5000/api/notifications/read-all',
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        }
+      )
+
+      if (!response.ok) {
+        throw new Error('Failed to mark all notifications as read')
+      }
+
+      await loadNotifications()
+
+    } catch (error) {
+      console.error('Mark all notifications as read error:', error)
+    }
+  }
 
   function renderPage() {
     switch (activeMenu) {
@@ -847,13 +874,34 @@ function App() {
               {showNotifications && (
                 <div className="absolute right-0 top-12 w-80 sm:w-96 bg-[#171225] border border-white/10 rounded-xl shadow-2xl z-50">
 
-                  <div className="flex items-center justify-between p-4 border-b border-white/10">
-                    <h3 className="font-semibold">Notifications</h3>
+                  {/* Notification Header */}
 
-                    <span className="text-xs text-gray-400">
-                      {unreadCount} unread
-                    </span>
+                  <div className="p-4 border-b border-white/10">
+
+                    <div className="flex items-center justify-between">
+
+                      <h3 className="font-semibold">
+                        Notifications
+                      </h3>
+
+                      <span className="text-xs text-gray-400">
+                        {unreadCount} unread
+                      </span>
+
+                    </div>
+
+                    {unreadCount > 0 && (
+                      <button
+                        onClick={markAllNotificationsAsRead}
+                        className="text-xs text-violet-400 hover:text-violet-300 mt-3"
+                      >
+                        Mark all as read
+                      </button>
+                    )}
+
                   </div>
+
+                                    {/* Notification List */}
 
                   <div className="max-h-80 overflow-y-auto">
 
@@ -871,10 +919,14 @@ function App() {
                               : 'bg-violet-500/10'
                           }`}
                         >
+
                           <div className="flex items-start gap-3">
 
                             <div className="mt-1">
-                              <Bell size={16} className="text-violet-400" />
+                              <Bell
+                                size={16}
+                                className="text-violet-400"
+                              />
                             </div>
 
                             <div className="flex-1 min-w-0">
@@ -893,7 +945,9 @@ function App() {
 
                               {!notification.is_read && (
                                 <button
-                                  onClick={() => markNotificationAsRead(notification.id)}
+                                  onClick={() =>
+                                    markNotificationAsRead(notification.id)
+                                  }
                                   className="text-xs text-violet-400 hover:text-violet-300 mt-2"
                                 >
                                   Mark as read
@@ -907,19 +961,24 @@ function App() {
                             )}
 
                           </div>
+
                         </div>
                       ))
                     )}
 
                   </div>
 
+                  {/* Close Button */}
+
                   <div className="p-3 border-t border-white/10">
+
                     <button
                       onClick={() => setShowNotifications(false)}
                       className="w-full text-sm text-violet-400 hover:text-violet-300"
                     >
                       Close
                     </button>
+
                   </div>
 
                 </div>

@@ -107,6 +107,8 @@ router.get('/', (req, res) => {
 // ==========================================
 
 router.post('/', (req, res) => {
+    console.log('CREATE TASK ROUTE EXECUTED');
+
     const {
         project_id,
         title,
@@ -199,6 +201,7 @@ router.post('/', (req, res) => {
                     });
                 }
 
+                // Log task creation
                 logActivity(
                     req.userId,
                     project_id,
@@ -207,6 +210,49 @@ router.post('/', (req, res) => {
                     `Created task "${title.trim()}"`
                 );
 
+                // ==========================================
+                // CREATE TASK NOTIFICATION
+                // ==========================================
+
+                console.log(
+                    'Creating task notification for user:',
+                    req.userId
+                );
+
+                const notificationSql = `
+                    INSERT INTO notifications
+                    (user_id, project_id, task_id, title, message, type)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                `;
+
+                const notificationValues = [
+                    req.userId,
+                    project_id,
+                    result.insertId,
+                    'New Task Created',
+                    `You created a new task: "${title.trim()}"`,
+                    'task_created'
+                ];
+
+                db.query(
+                    notificationSql,
+                    notificationValues,
+                    (notificationErr, notificationResult) => {
+                        if (notificationErr) {
+                            console.error(
+                                'Notification creation error:',
+                                notificationErr.message
+                            );
+                        } else {
+                            console.log(
+                                'Task notification inserted. ID:',
+                                notificationResult.insertId
+                            );
+                        }
+                    }
+                );
+
+                // Send task creation response
                 res.status(201).json({
                     success: true,
                     message: 'Task created successfully',
