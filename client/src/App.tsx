@@ -37,7 +37,8 @@ const menuItems = [
   { name: 'AI Assistant', icon: Bot },
   { name: 'Settings', icon: Settings },
   { name: 'Tasks', icon: ClipboardList },
-  { name: 'Activity Feed', icon: ActivityIcon }
+  { name: 'Activity Feed', icon: ActivityIcon },
+  { name: 'Team Members', icon: Users }
 ]
 
 type Project = {
@@ -695,6 +696,9 @@ function App() {
 
       case 'Activity Feed':
         return <Activity />
+
+      case 'Team Members':
+        return <TeamMembers />
 
       case 'Meetings':
         return <Meetings />
