@@ -93,6 +93,9 @@ app.use('/api/activity', activityRoute);
 // Notifications API
 app.use('/api/notifications', notificationsRoute);
 
+// Team Members API
+app.use('/api/team', teamRoute);
+
 // Direct task test route
 app.get('/api/tasks/test-direct', (req, res) => {
     res.json({
