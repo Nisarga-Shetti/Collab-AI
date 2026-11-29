@@ -1,3 +1,4 @@
+import TeamDashboard from './pages/TeamDashboard'
 import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import {
@@ -39,7 +40,8 @@ const menuItems = [
   { name: 'Settings', icon: Settings },
   { name: 'Tasks', icon: ClipboardList },
   { name: 'Activity Feed', icon: ActivityIcon },
-  { name: 'Team Members', icon: Users }
+  { name: 'Team Members', icon: Users },
+  { name: 'Team Activity Dashboard', icon: ActivityIcon }
 ]
 
 type Project = {
@@ -700,6 +702,9 @@ function App() {
 
       case 'Team Members':
         return <TeamMembers />
+
+      case 'Team Activity Dashboard':
+        return <TeamDashboard />
 
       case 'Meetings':
         return <Meetings />
