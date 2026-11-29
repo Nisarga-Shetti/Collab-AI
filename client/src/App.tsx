@@ -28,6 +28,7 @@ import AIAssistant from './pages/AIAssistant'
 import SettingsPage from './pages/Settings'
 import Tasks from './pages/Tasks'
 import Activity from './pages/Activity'
+import TeamMembers from './pages/TeamMembers'
 
 const menuItems = [
   { name: 'Overview', icon: LayoutDashboard },

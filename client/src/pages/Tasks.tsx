@@ -24,6 +24,14 @@ type Project = {
   name: string
 }
 
+type TeamMember = {
+  id: number
+  name: string
+  email: string | null
+  role: string
+  user_id: string | null
+}
+
 type Task = {
   id: number
   project_id: number
@@ -67,6 +75,7 @@ function Tasks() {
 
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
@@ -100,20 +109,24 @@ function Tasks() {
         ? { Authorization: `Bearer ${token}` }
         : {}
 
-      const [taskResponse, projectResponse] = await Promise.all([
+      const [taskResponse, projectResponse, teamResponse] = await Promise.all([
         fetch(`${API}/tasks`, { headers }),
         fetch(`${API}/projects`, { headers }),
+        fetch(`${API}/team`, { headers }),
       ])
 
-      if (!taskResponse.ok || !projectResponse.ok) {
-        throw new Error('Unable to load tasks or projects')
+      if (!taskResponse.ok || !projectResponse.ok || !teamResponse.ok) {
+        throw new Error('Unable to load tasks, projects, or team members')
       }
 
       const taskData = await taskResponse.json()
       const projectData = await projectResponse.json()
+      const teamData = await teamResponse.json()
 
       setTasks(taskData.tasks || [])
       setProjects(projectData.projects || [])
+      setTeamMembers(teamData.members || [])
+
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Something went wrong'
@@ -810,12 +823,19 @@ async function deleteComment(commentId: number) {
 
             <div>
               <label className="text-sm text-gray-300">Assign To</label>
-              <input
+              <select
                 value={assignedTo}
                 onChange={(e) => setAssignedTo(e.target.value)}
-                placeholder="Enter team member name"
                 className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
-              />
+              >
+                <option value="">Unassigned</option>
+
+                {teamMembers.map((member) => (
+                  <option key={member.id} value={member.name}>
+                    {member.name} ({member.role})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
