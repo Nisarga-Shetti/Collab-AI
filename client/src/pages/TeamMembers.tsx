@@ -13,7 +13,9 @@ import {
   Shield,
   CheckCircle2,
   Clock,
-  AlertCircle
+  AlertCircle,
+  Trophy,
+  Target
 } from 'lucide-react'
 
 const API = 'http://127.0.0.1:5000/api'
@@ -53,6 +55,10 @@ export default function TeamMembers() {
     role: 'Member'
   })
 
+  // ==========================================
+  // LOAD TEAM MEMBERS AND TASKS
+  // ==========================================
+
   const loadMembers = async (isRefresh = false) => {
     try {
       if (isRefresh) {
@@ -65,37 +71,38 @@ export default function TeamMembers() {
 
       const token = await getToken()
 
-      const response = await fetch(`${API}/team`, {
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Could not load team members')
+      const headers = {
+        Authorization: `Bearer ${token}`
       }
 
-      setMembers(data.members || [])
+      const [memberResponse, taskResponse] = await Promise.all([
+        fetch(`${API}/team`, { headers }),
+        fetch(`${API}/tasks`, { headers })
+      ])
 
-      const taskResponse = await fetch(`${API}/tasks`, {
-        headers: {
-            Authorization: `Bearer ${token}`
-        }
-        })
+      const memberData = await memberResponse.json()
+      const taskData = await taskResponse.json()
 
-        const taskData = await taskResponse.json()
+      if (!memberResponse.ok) {
+        throw new Error(
+          memberData.message || 'Could not load team members'
+        )
+      }
 
-        if (!taskResponse.ok) {
-        throw new Error(taskData.message || 'Could not load task statistics')
-        }
+      if (!taskResponse.ok) {
+        throw new Error(
+          taskData.message || 'Could not load task statistics'
+        )
+      }
 
-        setTasks(taskData.tasks || [])
+      setMembers(memberData.members || [])
+      setTasks(taskData.tasks || [])
 
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Something went wrong'
+        err instanceof Error
+          ? err.message
+          : 'Something went wrong'
       )
     } finally {
       setLoading(false)
@@ -107,15 +114,24 @@ export default function TeamMembers() {
     loadMembers()
   }, [getToken])
 
+  // ==========================================
+  // RESET FORM
+  // ==========================================
+
   const resetForm = () => {
     setForm({
       name: '',
       email: '',
       role: 'Member'
     })
+
     setEditingId(null)
     setShowForm(false)
   }
+
+  // ==========================================
+  // EDIT MEMBER
+  // ==========================================
 
   const openEditForm = (member: TeamMember) => {
     setForm({
@@ -128,7 +144,13 @@ export default function TeamMembers() {
     setShowForm(true)
   }
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  // ==========================================
+  // ADD / UPDATE MEMBER
+  // ==========================================
+
+  const handleSubmit = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
     e.preventDefault()
 
     if (!form.name.trim()) {
@@ -163,27 +185,42 @@ export default function TeamMembers() {
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.message || 'Could not save team member')
+        throw new Error(
+          data.message || 'Could not save team member'
+        )
       }
 
       resetForm()
       await loadMembers()
+
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Could not save team member'
+        err instanceof Error
+          ? err.message
+          : 'Could not save team member'
       )
     } finally {
       setSaving(false)
     }
   }
 
+  // ==========================================
+  // DELETE MEMBER
+  // ==========================================
+
   const handleDelete = async (member: TeamMember) => {
     if (member.role === 'Admin') {
-      setError('The Admin account cannot be deleted from this page.')
+      setError(
+        'The Admin account cannot be deleted from this page.'
+      )
       return
     }
 
-    if (!window.confirm(`Delete ${member.name} from your team?`)) {
+    if (
+      !window.confirm(
+        `Delete ${member.name} from your team?`
+      )
+    ) {
       return
     }
 
@@ -192,26 +229,38 @@ export default function TeamMembers() {
 
       const token = await getToken()
 
-      const response = await fetch(`${API}/team/${member.id}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`
+      const response = await fetch(
+        `${API}/team/${member.id}`,
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
         }
-      })
+      )
 
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.message || 'Could not delete team member')
+        throw new Error(
+          data.message || 'Could not delete team member'
+        )
       }
 
       await loadMembers()
+
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Could not delete team member'
+        err instanceof Error
+          ? err.message
+          : 'Could not delete team member'
       )
     }
   }
+
+  // ==========================================
+  // FILTER MEMBERS
+  // ==========================================
 
   const filteredMembers = members.filter((member) =>
     `${member.name} ${member.email || ''} ${member.role}`
@@ -219,44 +268,115 @@ export default function TeamMembers() {
       .includes(search.toLowerCase())
   )
 
+  // ==========================================
+  // ACCOUNT STATISTICS
+  // ==========================================
+
   const connectedCount = members.filter(
     (member) => member.user_id
   ).length
 
+  // ==========================================
+  // MEMBER TASK STATISTICS
+  // ==========================================
+
   const getMemberTaskStats = (memberName: string) => {
     const memberTasks = tasks.filter(
-        (task) => task.assigned_to === memberName
+      (task) => task.assigned_to === memberName
     )
 
+    const total = memberTasks.length
+
+    const pending = memberTasks.filter(
+      (task) => task.status === 'To Do'
+    ).length
+
+    const inProgress = memberTasks.filter(
+      (task) => task.status === 'In Progress'
+    ).length
+
+    const completed = memberTasks.filter(
+      (task) => task.status === 'Completed'
+    ).length
+
+    const completionPercentage =
+      total > 0
+        ? Math.round((completed / total) * 100)
+        : 0
+
     return {
-        total: memberTasks.length,
-        pending: memberTasks.filter(
-        (task) => task.status === 'To Do'
-        ).length,
-        inProgress: memberTasks.filter(
-        (task) => task.status === 'In Progress'
-        ).length,
-        completed: memberTasks.filter(
-        (task) => task.status === 'Completed'
-        ).length
+      total,
+      pending,
+      inProgress,
+      completed,
+      completionPercentage
     }
   }
+
+  // ==========================================
+  // OVERALL TEAM PERFORMANCE
+  // ==========================================
+
+  const totalTasks = tasks.length
+
+  const completedTasks = tasks.filter(
+    (task) => task.status === 'Completed'
+  ).length
+
+  const overallCompletion =
+    totalTasks > 0
+      ? Math.round((completedTasks / totalTasks) * 100)
+      : 0
+
+  // ==========================================
+  // HIGHEST-PERFORMING MEMBER
+  // ==========================================
+
+  const memberPerformance = members.map((member) => ({
+    ...member,
+    stats: getMemberTaskStats(member.name)
+  }))
+
+  const membersWithTasks = memberPerformance.filter(
+    (member) => member.stats.total > 0
+  )
+
+  const highestCompletionPercentage =
+    membersWithTasks.length > 0
+      ? Math.max(
+          ...membersWithTasks.map(
+            (member) => member.stats.completionPercentage
+          )
+        )
+      : -1
+
+  const topPerformers = membersWithTasks.filter(
+    (member) =>
+      member.stats.completionPercentage === highestCompletionPercentage
+  )
+
+  // ==========================================
+  // UI
+  // ==========================================
 
   return (
     <div className="space-y-6">
 
       {/* Heading */}
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white">
             Team Members
           </h1>
+
           <p className="mt-1 text-sm text-gray-400">
             Manage your team and member assignments.
           </p>
         </div>
 
         <div className="flex gap-3">
+
           <button
             onClick={() => loadMembers(true)}
             disabled={refreshing || loading}
@@ -279,16 +399,22 @@ export default function TeamMembers() {
             <UserPlus size={17} />
             Add Member
           </button>
+
         </div>
       </div>
 
-      {/* Summary cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {/* Summary Cards */}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-400">Total Members</p>
+            <p className="text-sm text-gray-400">
+              Total Members
+            </p>
             <Users className="text-purple-400" size={22} />
           </div>
+
           <h2 className="mt-3 text-3xl font-bold text-white">
             {members.length}
           </h2>
@@ -296,9 +422,12 @@ export default function TeamMembers() {
 
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-400">Connected Accounts</p>
+            <p className="text-sm text-gray-400">
+              Connected Accounts
+            </p>
             <CheckCircle2 className="text-green-400" size={22} />
           </div>
+
           <h2 className="mt-3 text-3xl font-bold text-white">
             {connectedCount}
           </h2>
@@ -306,20 +435,80 @@ export default function TeamMembers() {
 
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
-            <p className="text-sm text-gray-400">Pending Accounts</p>
+            <p className="text-sm text-gray-400">
+              Pending Accounts
+            </p>
             <Clock className="text-yellow-400" size={22} />
           </div>
+
           <h2 className="mt-3 text-3xl font-bold text-white">
             {members.length - connectedCount}
           </h2>
         </div>
+
+        <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-gray-400">
+              Team Completion
+            </p>
+            <Target className="text-green-400" size={22} />
+          </div>
+
+          <h2 className="mt-3 text-3xl font-bold text-white">
+            {overallCompletion}%
+          </h2>
+
+          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full bg-green-500 transition-all duration-500"
+              style={{ width: `${overallCompletion}%` }}
+            />
+          </div>
+
+          <p className="mt-2 text-xs text-gray-400">
+            {completedTasks} of {totalTasks} tasks completed
+          </p>
+        </div>
+
       </div>
 
-      {/* Error */}
+      {/* Top Performer */}
+
+      {topPerformers.length > 0 && (
+
+        <div className="rounded-xl border border-yellow-500/20 bg-[#171326] p-5">
+
+          <div className="flex items-center gap-3">
+
+            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-yellow-500/10">
+              <Trophy className="text-yellow-400" size={23} />
+            </div>
+
+            <div>
+              <p className="text-sm font-semibold text-white">
+                Highest Performing Member
+              </p>
+
+              <p className="mt-1 text-sm text-gray-400">
+                {topPerformers.map((member) => member.name).join(', ')}
+                {' '} · {highestCompletionPercentage}% task completion
+              </p>
+            </div>
+
+          </div>
+
+        </div>
+
+      )}
+
+      {/* Error Message */}
+
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
           <AlertCircle size={18} />
+
           {error}
+
           <button
             onClick={() => setError('')}
             className="ml-auto"
@@ -330,11 +519,13 @@ export default function TeamMembers() {
       )}
 
       {/* Search */}
+
       <div className="relative">
         <Search
           className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"
           size={18}
         />
+
         <input
           type="text"
           value={search}
@@ -344,12 +535,16 @@ export default function TeamMembers() {
         />
       </div>
 
-      {/* Add / Edit form */}
+      {/* Add / Edit Form */}
+
       {showForm && (
         <div className="rounded-xl border border-purple-500/30 bg-[#171326] p-6">
+
           <div className="mb-5 flex items-center justify-between">
             <h2 className="text-lg font-semibold text-white">
-              {editingId ? 'Edit Team Member' : 'Add Team Member'}
+              {editingId
+                ? 'Edit Team Member'
+                : 'Add Team Member'}
             </h2>
 
             <button
@@ -360,17 +555,25 @@ export default function TeamMembers() {
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-4"
+          >
+
             <div>
               <label className="mb-2 block text-sm text-gray-300">
                 Full Name *
               </label>
+
               <input
                 type="text"
                 required
                 value={form.name}
                 onChange={(e) =>
-                  setForm({ ...form, name: e.target.value })
+                  setForm({
+                    ...form,
+                    name: e.target.value
+                  })
                 }
                 placeholder="Enter member name"
                 className="w-full rounded-lg border border-purple-500/20 bg-[#0f0b1a] px-4 py-3 text-sm text-white outline-none focus:border-purple-500"
@@ -381,11 +584,15 @@ export default function TeamMembers() {
               <label className="mb-2 block text-sm text-gray-300">
                 Email Address (Optional)
               </label>
+
               <input
                 type="email"
                 value={form.email}
                 onChange={(e) =>
-                  setForm({ ...form, email: e.target.value })
+                  setForm({
+                    ...form,
+                    email: e.target.value
+                  })
                 }
                 placeholder="member@example.com"
                 className="w-full rounded-lg border border-purple-500/20 bg-[#0f0b1a] px-4 py-3 text-sm text-white outline-none focus:border-purple-500"
@@ -396,10 +603,14 @@ export default function TeamMembers() {
               <label className="mb-2 block text-sm text-gray-300">
                 Role
               </label>
+
               <select
                 value={form.role}
                 onChange={(e) =>
-                  setForm({ ...form, role: e.target.value })
+                  setForm({
+                    ...form,
+                    role: e.target.value
+                  })
                 }
                 className="w-full rounded-lg border border-purple-500/20 bg-[#0f0b1a] px-4 py-3 text-sm text-white outline-none focus:border-purple-500"
               >
@@ -412,6 +623,7 @@ export default function TeamMembers() {
             </div>
 
             <div className="flex flex-wrap gap-3 pt-2">
+
               <button
                 type="submit"
                 disabled={saving}
@@ -431,93 +643,232 @@ export default function TeamMembers() {
               >
                 Cancel
               </button>
+
             </div>
+
           </form>
         </div>
       )}
 
       {/* Members */}
+
       {loading ? (
-        <p className="text-gray-400">Loading team members...</p>
+
+        <p className="text-gray-400">
+          Loading team members...
+        </p>
+
       ) : filteredMembers.length === 0 ? (
+
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-8 text-center">
+
           <Users
             size={34}
             className="mx-auto mb-3 text-purple-400"
           />
+
           <h2 className="text-lg font-semibold text-white">
             {members.length === 0
               ? 'No team members yet'
               : 'No matching members'}
           </h2>
+
           <p className="mt-2 text-sm text-gray-400">
             {members.length === 0
               ? 'Add your first team member to get started.'
               : 'Try another search term.'}
           </p>
+
         </div>
+
       ) : (
+
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filteredMembers.map((member) => (
-            <div
-              key={member.id}
-              className="rounded-xl border border-purple-500/20 bg-[#171326] p-5 transition hover:border-purple-500/50"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-purple-500/20 text-lg font-bold text-purple-300">
-                  {member.name.charAt(0).toUpperCase()}
-                </div>
 
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => openEditForm(member)}
-                    title="Edit member"
-                    className="rounded-lg p-2 text-gray-400 hover:bg-purple-500/20 hover:text-purple-300"
-                  >
-                    <Edit size={17} />
-                  </button>
+          {filteredMembers.map((member) => {
+            const stats = getMemberTaskStats(member.name)
 
-                  {member.role !== 'Admin' && (
+            const isTopPerformer =
+              stats.total > 0 &&
+              stats.completionPercentage === highestCompletionPercentage
+
+            return (
+              <div
+                key={member.id}
+                className="rounded-xl border border-purple-500/20 bg-[#171326] p-5 transition hover:border-purple-500/50"
+              >
+
+                {/* Profile Header */}
+
+                <div className="flex items-start justify-between">
+
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-purple-500/20 text-lg font-bold text-purple-300">
+                    {member.name.charAt(0).toUpperCase()}
+                  </div>
+
+                  <div className="flex gap-2">
+
                     <button
-                      onClick={() => handleDelete(member)}
-                      title="Delete member"
-                      className="rounded-lg p-2 text-gray-400 hover:bg-red-500/10 hover:text-red-400"
+                      onClick={() => openEditForm(member)}
+                      title="Edit member"
+                      className="rounded-lg p-2 text-gray-400 hover:bg-purple-500/20 hover:text-purple-300"
                     >
-                      <Trash2 size={17} />
+                      <Edit size={17} />
                     </button>
-                  )}
+
+                    {member.role !== 'Admin' && (
+                      <button
+                        onClick={() => handleDelete(member)}
+                        title="Delete member"
+                        className="rounded-lg p-2 text-gray-400 hover:bg-red-500/10 hover:text-red-400"
+                      >
+                        <Trash2 size={17} />
+                      </button>
+                    )}
+
+                  </div>
                 </div>
-              </div>
 
-              <h3 className="mt-4 text-lg font-semibold text-white">
-                {member.name}
-              </h3>
+                {/* Member Details */}
 
-              <p className="mt-1 flex items-center gap-2 text-sm text-gray-400">
-                <Mail size={14} />
-                {member.email || 'No email added'}
-              </p>
+                <div className="mt-4 flex flex-wrap items-center gap-2">
 
-              <div className="mt-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 rounded-full bg-purple-500/15 px-3 py-1 text-xs text-purple-300">
-                  <Shield size={13} />
-                  {member.role}
-                </span>
+                  <h3 className="text-lg font-semibold text-white">
+                    {member.name}
+                  </h3>
 
-                {member.user_id ? (
-                  <span className="flex items-center gap-1 text-xs text-green-400">
-                    <CheckCircle2 size={14} />
-                    Connected
+                  {isTopPerformer && (
+                    <span className="flex items-center gap-1 rounded-full bg-yellow-500/10 px-2 py-1 text-xs text-yellow-400">
+                      <Trophy size={12} />
+                      Top Performer
+                    </span>
+                  )}
+
+                </div>
+
+                <p className="mt-1 flex items-center gap-2 text-sm text-gray-400">
+                  <Mail size={14} />
+                  {member.email || 'No email added'}
+                </p>
+
+                {/* Role and Account Status */}
+
+                <div className="mt-4 flex items-center justify-between">
+
+                  <span className="flex items-center gap-1.5 rounded-full bg-purple-500/15 px-3 py-1 text-xs text-purple-300">
+                    <Shield size={13} />
+                    {member.role}
                   </span>
-                ) : (
-                  <span className="flex items-center gap-1 text-xs text-yellow-400">
-                    <Clock size={14} />
-                    Pending
-                  </span>
-                )}
+
+                  {member.user_id ? (
+
+                    <span className="flex items-center gap-1 text-xs text-green-400">
+                      <CheckCircle2 size={14} />
+                      Connected
+                    </span>
+
+                  ) : (
+
+                    <span className="flex items-center gap-1 text-xs text-yellow-400">
+                      <Clock size={14} />
+                      Pending
+                    </span>
+
+                  )}
+
+                </div>
+
+                {/* Member Task Statistics */}
+
+                <div className="mt-5 border-t border-white/10 pt-4">
+
+                  <h4 className="mb-3 text-sm font-medium text-gray-300">
+                    Task Statistics
+                  </h4>
+
+                  <div className="grid grid-cols-2 gap-3">
+
+                    <div className="rounded-lg bg-purple-500/10 p-3">
+                      <p className="text-xs text-gray-400">
+                        Total Tasks
+                      </p>
+
+                      <p className="mt-1 text-xl font-bold text-white">
+                        {stats.total}
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg bg-yellow-500/10 p-3">
+                      <p className="text-xs text-gray-400">
+                        Pending
+                      </p>
+
+                      <p className="mt-1 text-xl font-bold text-yellow-400">
+                        {stats.pending}
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg bg-blue-500/10 p-3">
+                      <p className="text-xs text-gray-400">
+                        In Progress
+                      </p>
+
+                      <p className="mt-1 text-xl font-bold text-blue-400">
+                        {stats.inProgress}
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg bg-green-500/10 p-3">
+                      <p className="text-xs text-gray-400">
+                        Completed
+                      </p>
+
+                      <p className="mt-1 text-xl font-bold text-green-400">
+                        {stats.completed}
+                      </p>
+                    </div>
+
+                  </div>
+
+                  {/* Completion Progress */}
+
+                  <div className="mt-5">
+
+                    <div className="mb-2 flex items-center justify-between">
+
+                      <span className="text-sm text-gray-400">
+                        Task Completion
+                      </span>
+
+                      <span className="text-sm font-semibold text-green-400">
+                        {stats.completionPercentage}%
+                      </span>
+
+                    </div>
+
+                    <div className="h-2.5 overflow-hidden rounded-full bg-white/10">
+
+                      <div
+                        className="h-full rounded-full bg-green-500 transition-all duration-500"
+                        style={{
+                          width: `${stats.completionPercentage}%`
+                        }}
+                      />
+
+                    </div>
+
+                    <p className="mt-2 text-xs text-gray-500">
+                      {stats.completed} of {stats.total} tasks completed
+                    </p>
+
+                  </div>
+
+                </div>
+
               </div>
-            </div>
-          ))}
+            )
+          })}
+
         </div>
       )}
 
