@@ -1,6 +1,19 @@
-
 import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  PieChart,
+  Pie,
+  Cell,
+  Legend
+} from 'recharts'
+
 import {
   Users,
   UserPlus,
@@ -15,7 +28,9 @@ import {
   Clock,
   AlertCircle,
   Trophy,
-  Target
+  Target,
+  BarChart3,
+  PieChart as PieChartIcon
 } from 'lucide-react'
 
 const API = 'http://127.0.0.1:5000/api'
@@ -356,6 +371,46 @@ export default function TeamMembers() {
   )
 
   // ==========================================
+  // TEAM ANALYTICS DATA
+  // ==========================================
+
+  const taskDistribution = [
+    {
+      name: 'To Do',
+      value: tasks.filter(
+        (task) => task.status === 'To Do'
+      ).length
+    },
+    {
+      name: 'In Progress',
+      value: tasks.filter(
+        (task) => task.status === 'In Progress'
+      ).length
+    },
+    {
+      name: 'Completed',
+      value: tasks.filter(
+        (task) => task.status === 'Completed'
+      ).length
+    }
+  ]
+
+  const memberProductivity = memberPerformance
+    .filter((member) => member.stats.total > 0)
+    .map((member) => ({
+      name: member.name,
+      completed: member.stats.completed,
+      pending: member.stats.pending,
+      inProgress: member.stats.inProgress
+    }))
+
+  const chartColors = [
+    '#a78bfa',
+    '#38bdf8',
+    '#34d399'
+  ]
+
+  // ==========================================
   // UI
   // ==========================================
 
@@ -475,7 +530,6 @@ export default function TeamMembers() {
       {/* Top Performer */}
 
       {topPerformers.length > 0 && (
-
         <div className="rounded-xl border border-yellow-500/20 bg-[#171326] p-5">
 
           <div className="flex items-center gap-3">
@@ -498,8 +552,258 @@ export default function TeamMembers() {
           </div>
 
         </div>
-
       )}
+
+      {/* ====================================== */}
+      {/* TEAM PERFORMANCE ANALYTICS */}
+      {/* ====================================== */}
+
+      <div className="space-y-4">
+
+        <div>
+          <h2 className="flex items-center gap-2 text-xl font-bold text-white">
+            <BarChart3 size={22} className="text-purple-400" />
+            Team Performance Analytics
+          </h2>
+
+          <p className="mt-1 text-sm text-gray-400">
+            Visual insights into task distribution and team productivity.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+
+          {/* Task Distribution Pie Chart */}
+
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+
+            <div className="mb-4 flex items-center gap-2">
+              <PieChartIcon size={19} className="text-purple-400" />
+
+              <div>
+                <h3 className="font-semibold text-white">
+                  Task Distribution
+                </h3>
+
+                <p className="text-xs text-gray-400">
+                  Breakdown of all team tasks by status
+                </p>
+              </div>
+            </div>
+
+            {totalTasks === 0 ? (
+
+              <div className="flex h-[280px] items-center justify-center text-sm text-gray-400">
+                No task data available yet.
+              </div>
+
+            ) : (
+
+              <ResponsiveContainer width="100%" height={280}>
+                <PieChart>
+
+                  <Pie
+                    data={taskDistribution.filter(
+                      (item) => item.value > 0
+                    )}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="45%"
+                    outerRadius={90}
+                    innerRadius={55}
+                    paddingAngle={4}
+                    label={({ name, percent }) =>
+                      `${name} ${((percent || 0) * 100).toFixed(0)}%`
+                    }
+                  >
+                    {taskDistribution
+                      .filter((item) => item.value > 0)
+                      .map((item) => (
+                        <Cell
+                          key={item.name}
+                          fill={
+                            item.name === 'To Do'
+                              ? chartColors[0]
+                              : item.name === 'In Progress'
+                                ? chartColors[1]
+                                : chartColors[2]
+                          }
+                        />
+                      ))}
+                  </Pie>
+
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#171326',
+                      border: '1px solid rgba(168,85,247,0.3)',
+                      borderRadius: '10px',
+                      color: '#fff'
+                    }}
+                    itemStyle={{ color: '#fff' }}
+                  />
+
+                  <Legend
+                    verticalAlign="bottom"
+                    formatter={(value) => (
+                      <span className="text-xs text-gray-300">
+                        {value}
+                      </span>
+                    )}
+                  />
+
+                </PieChart>
+              </ResponsiveContainer>
+
+            )}
+
+            <div className="mt-2 grid grid-cols-3 gap-2">
+
+              {taskDistribution.map((item, index) => (
+                <div
+                  key={item.name}
+                  className="rounded-lg bg-white/5 p-3 text-center"
+                >
+                  <div
+                    className="mx-auto mb-2 h-2 w-2 rounded-full"
+                    style={{
+                      backgroundColor: chartColors[index]
+                    }}
+                  />
+
+                  <p className="text-xs text-gray-400">
+                    {item.name}
+                  </p>
+
+                  <p className="mt-1 text-lg font-bold text-white">
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+
+            </div>
+
+          </div>
+
+          {/* Member Productivity Bar Chart */}
+
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+
+            <div className="mb-4 flex items-center gap-2">
+              <BarChart3 size={19} className="text-purple-400" />
+
+              <div>
+                <h3 className="font-semibold text-white">
+                  Member Productivity
+                </h3>
+
+                <p className="text-xs text-gray-400">
+                  Task status comparison for each assigned member
+                </p>
+              </div>
+            </div>
+
+            {memberProductivity.length === 0 ? (
+
+              <div className="flex h-[280px] items-center justify-center text-sm text-gray-400">
+                No assigned task data available yet.
+              </div>
+
+            ) : (
+
+              <ResponsiveContainer width="100%" height={280}>
+                <BarChart
+                  data={memberProductivity}
+                  margin={{
+                    top: 10,
+                    right: 10,
+                    left: -15,
+                    bottom: 35
+                  }}
+                >
+
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke="#ffffff15"
+                    vertical={false}
+                  />
+
+                  <XAxis
+                    dataKey="name"
+                    tick={{
+                      fill: '#9ca3af',
+                      fontSize: 11
+                    }}
+                    angle={-25}
+                    textAnchor="end"
+                    interval={0}
+                  />
+
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{
+                      fill: '#9ca3af',
+                      fontSize: 11
+                    }}
+                  />
+
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#171326',
+                      border: '1px solid rgba(168,85,247,0.3)',
+                      borderRadius: '10px',
+                      color: '#fff'
+                    }}
+                    labelStyle={{
+                      color: '#fff'
+                    }}
+                    itemStyle={{
+                      color: '#fff'
+                    }}
+                  />
+
+                  <Legend
+                    verticalAlign="top"
+                    formatter={(value) => (
+                      <span className="text-xs text-gray-300">
+                        {value}
+                      </span>
+                    )}
+                  />
+
+                  <Bar
+                    dataKey="completed"
+                    name="Completed"
+                    stackId="tasks"
+                    fill="#34d399"
+                    radius={[0, 0, 0, 0]}
+                  />
+
+                  <Bar
+                    dataKey="inProgress"
+                    name="In Progress"
+                    stackId="tasks"
+                    fill="#38bdf8"
+                  />
+
+                  <Bar
+                    dataKey="pending"
+                    name="Pending"
+                    stackId="tasks"
+                    fill="#a78bfa"
+                    radius={[4, 4, 0, 0]}
+                  />
+
+                </BarChart>
+              </ResponsiveContainer>
+
+            )}
+
+          </div>
+
+        </div>
+
+      </div>
 
       {/* Error Message */}
 
