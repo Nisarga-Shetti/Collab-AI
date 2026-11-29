@@ -364,6 +364,40 @@ router.put('/:id', (req, res) => {
             `Updated task "${title.trim()}"`
         );
 
+        // Create task update notification
+        const notificationSql = `
+            INSERT INTO notifications
+            (user_id, project_id, task_id, title, message, type)
+            VALUES (?, ?, ?, ?, ?, ?)
+        `;
+
+        const notificationValues = [
+            req.userId,
+            project_id,
+            id,
+            'Task Updated',
+            `You updated the task: "${title.trim()}"`,
+            'task_updated'
+        ];
+
+        db.query(
+            notificationSql,
+            notificationValues,
+            (notificationErr, notificationResult) => {
+                if (notificationErr) {
+                    console.error(
+                        'Task update notification error:',
+                        notificationErr.message
+                    );
+                } else {
+                    console.log(
+                        'Task update notification inserted. ID:',
+                        notificationResult.insertId
+                    );
+                }
+            }
+        );
+
         res.json({
             success: true,
             message: 'Task updated successfully'
@@ -433,18 +467,53 @@ router.delete('/:id', (req, res) => {
                         });
                     }
 
-                    logActivity(
-                        req.userId,
-                        task.project_id,
-                        id,
-                        'task_deleted',
-                        `Deleted task "${task.title}"`
-                    );
+                    // Log task deletion
+                logActivity(
+                    req.userId,
+                    task.project_id,
+                    id,
+                    'task_deleted',
+                    `Deleted task "${task.title}"`
+                );
 
-                    res.json({
-                        success: true,
-                        message: 'Task deleted successfully'
-                    });
+                // Create task deletion notification
+                const notificationSql = `
+                    INSERT INTO notifications
+                    (user_id, project_id, task_id, title, message, type)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                `;
+
+                const notificationValues = [
+                    req.userId,
+                    task.project_id,
+                    id,
+                    'Task Deleted',
+                    `You deleted the task: "${task.title}"`,
+                    'task_deleted'
+                ];
+
+                db.query(
+                    notificationSql,
+                    notificationValues,
+                    (notificationErr, notificationResult) => {
+                        if (notificationErr) {
+                            console.error(
+                                'Task deletion notification error:',
+                                notificationErr.message
+                            );
+                        } else {
+                            console.log(
+                                'Task deletion notification inserted. ID:',
+                                notificationResult.insertId
+                            );
+                        }
+                    }
+                );
+
+                res.json({
+                    success: true,
+                    message: 'Task deleted successfully'
+                });
                 }
             );
         }
@@ -491,6 +560,7 @@ router.get('/:id/comments', (req, res) => {
 // ==========================================
 // ADD COMMENT
 // ==========================================
+
 
 router.post('/:id/comments', (req, res) => {
     const { id } = req.params;
@@ -556,6 +626,40 @@ router.post('/:id/comments', (req, res) => {
                         id,
                         'comment_added',
                         `Added a comment to task ID ${id}`
+                    );
+
+                    // Create comment notification
+                    const notificationSql = `
+                        INSERT INTO notifications
+                        (user_id, project_id, task_id, title, message, type)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    `;
+
+                    const notificationValues = [
+                        req.userId,
+                        tasks[0].project_id,
+                        id,
+                        'New Comment Added',
+                        `You added a comment to task ID ${id}`,
+                        'comment_added'
+                    ];
+
+                    db.query(
+                        notificationSql,
+                        notificationValues,
+                        (notificationErr, notificationResult) => {
+                            if (notificationErr) {
+                                console.error(
+                                    'Comment notification error:',
+                                    notificationErr.message
+                                );
+                            } else {
+                                console.log(
+                                    'Comment notification inserted. ID:',
+                                    notificationResult.insertId
+                                );
+                            }
+                        }
                     );
 
                     res.status(201).json({
