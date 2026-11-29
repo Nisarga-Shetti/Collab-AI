@@ -27,10 +27,18 @@ type TeamMember = {
   created_at?: string
 }
 
+type Task = {
+  id: number
+  title: string
+  assigned_to: string | null
+  status: 'To Do' | 'In Progress' | 'Completed'
+}
+
 export default function TeamMembers() {
   const { getToken } = useAuth()
 
   const [members, setMembers] = useState<TeamMember[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -70,6 +78,21 @@ export default function TeamMembers() {
       }
 
       setMembers(data.members || [])
+
+      const taskResponse = await fetch(`${API}/tasks`, {
+        headers: {
+            Authorization: `Bearer ${token}`
+        }
+        })
+
+        const taskData = await taskResponse.json()
+
+        if (!taskResponse.ok) {
+        throw new Error(taskData.message || 'Could not load task statistics')
+        }
+
+        setTasks(taskData.tasks || [])
+
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Something went wrong'
@@ -199,6 +222,25 @@ export default function TeamMembers() {
   const connectedCount = members.filter(
     (member) => member.user_id
   ).length
+
+  const getMemberTaskStats = (memberName: string) => {
+    const memberTasks = tasks.filter(
+        (task) => task.assigned_to === memberName
+    )
+
+    return {
+        total: memberTasks.length,
+        pending: memberTasks.filter(
+        (task) => task.status === 'To Do'
+        ).length,
+        inProgress: memberTasks.filter(
+        (task) => task.status === 'In Progress'
+        ).length,
+        completed: memberTasks.filter(
+        (task) => task.status === 'Completed'
+        ).length
+    }
+  }
 
   return (
     <div className="space-y-6">
