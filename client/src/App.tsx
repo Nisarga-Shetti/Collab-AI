@@ -55,6 +55,18 @@ type Task = {
   due_date: string | null
 }
 
+type Notification = {
+  id: number
+  user_id: string
+  project_id: number | null
+  task_id: number | null
+  title: string
+  message: string
+  type: string
+  is_read: number
+  created_at: string
+}
+
 function Overview({
   onNavigate
 }: {
@@ -70,17 +82,17 @@ function Overview({
     let isMounted = true
 
     async function fetchDashboardData() {
-    try {
-      const token = await getToken()
+      try {
+        const token = await getToken()
 
-      const headers: Record<string, string> = token
-        ? { Authorization: `Bearer ${token}` }
-        : {}
+        const headers: Record<string, string> = token
+          ? { Authorization: `Bearer ${token}` }
+          : {}
 
-      const [projectResponse, taskResponse] = await Promise.all([
-        fetch('http://127.0.0.1:5000/api/projects', { headers }),
-        fetch('http://127.0.0.1:5000/api/tasks', { headers })
-      ])
+        const [projectResponse, taskResponse] = await Promise.all([
+          fetch('http://127.0.0.1:5000/api/projects', { headers }),
+          fetch('http://127.0.0.1:5000/api/tasks', { headers })
+        ])
 
         if (!projectResponse.ok) {
           throw new Error('Failed to load projects')
@@ -153,13 +165,11 @@ function Overview({
   ).length
 
   // Task Completion Percentage
-
   const completionPercentage = tasks.length > 0
     ? Math.round((completedCount / tasks.length) * 100)
     : 0
 
   // Project Statistics
-
   const planningProjects = projects.filter(
     project => project.status?.toLowerCase() === 'planning'
   ).length
@@ -209,28 +219,28 @@ function Overview({
   ]
 
   // Task Statistics Cards
-
   const taskStats = [
-  { 
-    title: 'Total Tasks', 
-    value: tasks.length, 
-    icon: ListTodo 
-  },
-  { title: 'Completed Tasks', 
-    value: completedCount, 
-    icon: CheckCircle2 
-  },
-  { 
-    title: 'Pending Tasks', 
-    value: pendingCount, 
-    icon: Clock 
-  },
-  { 
-    title: 'Overdue Tasks', 
-    value: overdueCount, 
-    icon: Circle 
-  }
-]
+    {
+      title: 'Total Tasks',
+      value: tasks.length,
+      icon: ListTodo
+    },
+    {
+      title: 'Completed Tasks',
+      value: completedCount,
+      icon: CheckCircle2
+    },
+    {
+      title: 'Pending Tasks',
+      value: pendingCount,
+      icon: Clock
+    },
+    {
+      title: 'Overdue Tasks',
+      value: overdueCount,
+      icon: Circle
+    }
+  ]
 
   const recentTasks = tasks.slice(0, 5)
 
@@ -357,7 +367,7 @@ function Overview({
         </p>
 
       </div>
-      
+
       {/* Task Overview */}
 
       <div>
@@ -578,9 +588,72 @@ function Overview({
 }
 
 function App() {
+  const { getToken } = useAuth()
+
   const [activeMenu, setActiveMenu] = useState('Overview')
   const [search, setSearch] = useState('')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+
+  const [notifications, setNotifications] = useState<Notification[]>([])
+  const [unreadCount, setUnreadCount] = useState(0)
+  const [showNotifications, setShowNotifications] = useState(false)
+
+  // Load Notifications
+  async function loadNotifications() {
+    try {
+      const token = await getToken()
+
+      const headers: Record<string, string> = token
+        ? { Authorization: `Bearer ${token}` }
+        : {}
+
+      const response = await fetch(
+        'http://127.0.0.1:5000/api/notifications',
+        { headers }
+      )
+
+      if (!response.ok) {
+        throw new Error('Failed to load notifications')
+      }
+
+      const data = await response.json()
+
+      setNotifications(data.notifications || [])
+      setUnreadCount(data.unreadCount || 0)
+
+    } catch (error) {
+      console.error('Notification loading error:', error)
+    }
+  }
+
+  useEffect(() => {
+    loadNotifications()
+  }, [getToken])
+
+  async function markNotificationAsRead(id: number) {
+  try {
+    const token = await getToken()
+
+    const response = await fetch(
+      `http://127.0.0.1:5000/api/notifications/${id}/read`,
+      {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error('Failed to mark notification as read')
+    }
+
+    await loadNotifications()
+
+  } catch (error) {
+    console.error('Mark notification as read error:', error)
+  }
+}
 
   function renderPage() {
     switch (activeMenu) {
@@ -593,9 +666,9 @@ function App() {
       case 'Tasks':
         return <Tasks />
 
-      case 'Activity Feed': 
+      case 'Activity Feed':
         return <Activity />
-        
+
       case 'Meetings':
         return <Meetings />
 
@@ -753,10 +826,106 @@ function App() {
 
             </div>
 
-            <Bell
-              size={20}
-              className="text-gray-400"
-            />
+            {/* Notification Button */}
+
+            <div className="relative">
+
+              <button
+                onClick={() => setShowNotifications(!showNotifications)}
+                className="relative p-2 rounded-xl hover:bg-white/10 transition"
+                aria-label="Notifications"
+              >
+                <Bell size={20} className="text-gray-300" />
+
+                {unreadCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-500 text-white text-xs flex items-center justify-center">
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <div className="absolute right-0 top-12 w-80 sm:w-96 bg-[#171225] border border-white/10 rounded-xl shadow-2xl z-50">
+
+                  <div className="flex items-center justify-between p-4 border-b border-white/10">
+                    <h3 className="font-semibold">Notifications</h3>
+
+                    <span className="text-xs text-gray-400">
+                      {unreadCount} unread
+                    </span>
+                  </div>
+
+                  <div className="max-h-80 overflow-y-auto">
+
+                    {notifications.length === 0 ? (
+                      <p className="p-6 text-center text-sm text-gray-400">
+                        No notifications yet.
+                      </p>
+                    ) : (
+                      notifications.map(notification => (
+                        <div
+                          key={notification.id}
+                          className={`p-4 border-b border-white/5 ${
+                            notification.is_read
+                              ? ''
+                              : 'bg-violet-500/10'
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+
+                            <div className="mt-1">
+                              <Bell size={16} className="text-violet-400" />
+                            </div>
+
+                            <div className="flex-1 min-w-0">
+
+                              <p className="text-sm font-medium">
+                                {notification.title}
+                              </p>
+
+                              <p className="text-xs text-gray-400 mt-1">
+                                {notification.message}
+                              </p>
+
+                              <p className="text-xs text-gray-500 mt-2">
+                                {new Date(notification.created_at).toLocaleString()}
+                              </p>
+
+                              {!notification.is_read && (
+                                <button
+                                  onClick={() => markNotificationAsRead(notification.id)}
+                                  className="text-xs text-violet-400 hover:text-violet-300 mt-2"
+                                >
+                                  Mark as read
+                                </button>
+                              )}
+
+                            </div>
+
+                            {!notification.is_read && (
+                              <span className="w-2 h-2 rounded-full bg-violet-400 mt-1" />
+                            )}
+
+                          </div>
+                        </div>
+                      ))
+                    )}
+
+                  </div>
+
+                  <div className="p-3 border-t border-white/10">
+                    <button
+                      onClick={() => setShowNotifications(false)}
+                      className="w-full text-sm text-violet-400 hover:text-violet-300"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                </div>
+              )}
+
+            </div>
 
             <div className="w-9 h-9 rounded-full bg-violet-600 flex items-center justify-center">
               N
