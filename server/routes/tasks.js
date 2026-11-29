@@ -677,6 +677,7 @@ router.post('/:id/comments', (req, res) => {
 // DELETE COMMENT
 // ==========================================
 
+
 router.delete('/:taskId/comments/:commentId', (req, res) => {
     const { taskId, commentId } = req.params;
 
@@ -747,12 +748,47 @@ router.delete('/:taskId/comments/:commentId', (req, res) => {
                         });
                     }
 
+                    // Log comment deletion
                     logActivity(
                         req.userId,
                         commentData.project_id,
                         taskId,
                         'comment_deleted',
                         `Deleted a comment from task ID ${taskId}`
+                    );
+
+                    // Create comment deletion notification
+                    const notificationSql = `
+                        INSERT INTO notifications
+                        (user_id, project_id, task_id, title, message, type)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    `;
+
+                    const notificationValues = [
+                        req.userId,
+                        commentData.project_id,
+                        taskId,
+                        'Comment Deleted',
+                        `You deleted a comment from task ID ${taskId}`,
+                        'comment_deleted'
+                    ];
+
+                    db.query(
+                        notificationSql,
+                        notificationValues,
+                        (notificationErr, notificationResult) => {
+                            if (notificationErr) {
+                                console.error(
+                                    'Comment deletion notification error:',
+                                    notificationErr.message
+                                );
+                            } else {
+                                console.log(
+                                    'Comment deletion notification inserted. ID:',
+                                    notificationResult.insertId
+                                );
+                            }
+                        }
                     );
 
                     res.json({
