@@ -252,6 +252,32 @@ router.post('/', (req, res) => {
                     }
                 );
 
+                // Create assignment notification
+                if (assigned_to) {
+                    const assignmentSql = `
+                        INSERT INTO notifications
+                        (user_id, project_id, task_id, title, message, type)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                    `;
+
+                    const assignmentValues = [
+                        req.userId,
+                        project_id,
+                        result.insertId,
+                        'Task Assigned',
+                        `You assigned "${title.trim()}" to ${assigned_to}.`,
+                        'task_assigned'
+                    ];
+
+                    db.query(assignmentSql, assignmentValues, (err) => {
+                        if (err) {
+                            console.error('Assignment notification error:', err.message);
+                        } else {
+                            console.log('Assignment notification created for:', assigned_to);
+                        }
+                    });
+                }
+
                 // Send task creation response
                 res.status(201).json({
                     success: true,
