@@ -167,10 +167,6 @@ export default function TeamDashboard() {
     }
   })
 
-  const membersWithTasks = memberWorkload.filter(
-    member => member.total > 0
-  )
-
   // TASK PRIORITY STATISTICS
   const highPriority = tasks.filter(
     task => task.priority === 'High'
@@ -408,9 +404,9 @@ export default function TeamDashboard() {
         ) : (
           <div className="space-y-5">
             {memberWorkload.map(member => {
-              const percentage = Math.round(
-                (member.completed / member.total) * 100
-              )
+              const percentage = member.total > 0
+                ? Math.round((member.completed / member.total) * 100)
+                : 0
 
               return (
                 <div key={member.id}>
