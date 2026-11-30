@@ -1,4 +1,3 @@
-
 require('dotenv').config();
 
 console.log('Publishable key length:', process.env.CLERK_PUBLISHABLE_KEY?.length);
@@ -46,6 +45,7 @@ const activityRoute = require('./routes/activity');
 const notificationsRoute = require('./routes/notifications');
 const teamRoute = require('./routes/team');
 const analyticsRoute = require('./routes/analytics');
+const videoRoute = require('./routes/video');
 
 // Home route
 app.get('/', (req, res) => {
@@ -97,7 +97,11 @@ app.use('/api/notifications', notificationsRoute);
 // Team Members API
 app.use('/api/team', teamRoute);
 
+//Team Members API
 app.use('/api/analytics', analyticsRoute);
+
+//Team Members API
+app.use('/api/video', videoRoute);
 
 // Direct task test route
 app.get('/api/tasks/test-direct', (req, res) => {
