@@ -1,4 +1,15 @@
+
 import { useState } from 'react'
+import { useAuth } from '@clerk/react'
+import {
+  StreamVideo,
+  StreamCall,
+  StreamVideoClient,
+  StreamTheme,
+  SpeakerLayout,
+  CallControls,
+} from '@stream-io/video-react-sdk'
+
 import {
   Video,
   Plus,
@@ -8,6 +19,9 @@ import {
   Search,
   X,
   ArrowUpRight,
+  Phone,
+  Copy,
+  LogOut,
 } from 'lucide-react'
 
 type Meeting = {
@@ -20,6 +34,14 @@ type Meeting = {
 }
 
 function Meetings() {
+  const { getToken } = useAuth()
+
+  const [videoClient, setVideoClient] = useState<StreamVideoClient | null>(null)
+  const [activeCall, setActiveCall] = useState<any>(null)
+  const [roomId, setRoomId] = useState('')
+  const [joiningCall, setJoiningCall] = useState(false)
+  const [videoError, setVideoError] = useState('')
+
   const [meetings, setMeetings] = useState<Meeting[]>([
     {
       id: 1,
@@ -62,6 +84,101 @@ function Meetings() {
   const [participants, setParticipants] = useState('')
   const [search, setSearch] = useState('')
 
+  // ==========================================
+  // START OR JOIN STREAM VIDEO CALL
+  // ==========================================
+
+  const startOrJoinCall = async (id: string) => {
+    const cleanRoomId = id.trim()
+
+    if (!cleanRoomId) {
+      setVideoError('Please enter a meeting room ID.')
+      return
+    }
+
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanRoomId)) {
+      setVideoError('Room ID can only contain letters, numbers, hyphens and underscores.')
+      return
+    }
+
+    if (activeCall) {
+      setVideoError('Please leave your current call before joining another room.')
+      return
+    }
+
+    setJoiningCall(true)
+    setVideoError('')
+
+    try {
+      const clerkToken = await getToken()
+
+      if (!clerkToken) {
+        throw new Error('Please sign in to start a video call.')
+      }
+
+      const response = await fetch('http://127.0.0.1:5000/api/video/token', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${clerkToken}`,
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Could not connect to video service.')
+      }
+
+      const client = new StreamVideoClient({
+        apiKey: data.apiKey,
+        user: {
+          id: data.userId,
+        },
+        token: data.token,
+      })
+
+      const call = client.call('default', cleanRoomId)
+
+      await call.join({ create: true })
+
+      setVideoClient(client)
+      setActiveCall(call)
+      setRoomId(cleanRoomId)
+    } catch (error) {
+      setVideoError(
+        error instanceof Error ? error.message : 'Unable to join video call.'
+      )
+    } finally {
+      setJoiningCall(false)
+    }
+  }
+
+  // ==========================================
+  // LEAVE VIDEO CALL
+  // ==========================================
+
+  const leaveCall = async () => {
+    try {
+      if (activeCall) {
+        await activeCall.leave()
+      }
+
+      if (videoClient) {
+        await videoClient.disconnectUser()
+      }
+    } catch (error) {
+      console.error('Error leaving video call:', error)
+    } finally {
+      setActiveCall(null)
+      setVideoClient(null)
+      setRoomId('')
+    }
+  }
+
+  // ==========================================
+  // CREATE MEETING
+  // ==========================================
+
   const createMeeting = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
@@ -102,10 +219,15 @@ function Meetings() {
     (meeting) => meeting.status === 'Completed'
   ).length
 
+  // ==========================================
+  // UI
+  // ==========================================
+
   return (
     <div className="space-y-6">
 
-      {/* Header */}
+      {/* HEADER */}
+
       <div className="flex flex-col sm:flex-row justify-between gap-4">
         <div>
           <h3 className="text-xl font-semibold">Meetings & Calls</h3>
@@ -123,7 +245,114 @@ function Meetings() {
         </button>
       </div>
 
-      {/* Statistics */}
+      {/* INSTANT VIDEO CALL */}
+
+      {!activeCall && (
+        <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-violet-600/20 flex items-center justify-center text-violet-300">
+              <Video size={24} />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-semibold">Instant Video Meeting</h3>
+              <p className="text-sm text-gray-400">
+                Create a room or join your team's existing room.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              value={roomId}
+              onChange={(e) => setRoomId(e.target.value)}
+              placeholder="Enter meeting room ID"
+              className="flex-1 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500"
+            />
+
+            <button
+              type="button"
+              disabled={joiningCall}
+              onClick={() => startOrJoinCall(roomId)}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
+            >
+              <Phone size={18} />
+              {joiningCall ? 'Connecting...' : 'Join Room'}
+            </button>
+
+            <button
+              type="button"
+              disabled={joiningCall}
+              onClick={() => {
+                const newRoomId = `collabai-${Date.now().toString(36)}`
+                setRoomId(newRoomId)
+                startOrJoinCall(newRoomId)
+              }}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+            >
+              <Video size={18} />
+              Create Room
+            </button>
+          </div>
+
+          {videoError && (
+            <p className="text-sm text-red-400">{videoError}</p>
+          )}
+        </div>
+      )}
+
+      {/* ACTIVE VIDEO CALL */}
+
+      {activeCall && videoClient && (
+        <div className="rounded-2xl overflow-hidden border border-violet-500/30 bg-[#171225]">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 p-4 border-b border-white/10">
+            <div>
+              <h3 className="font-semibold text-lg">Live Video Meeting</h3>
+              <p className="text-sm text-gray-400">
+                Room ID: {roomId}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(roomId)
+                }}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm"
+              >
+                <Copy size={16} />
+                Copy Room ID
+              </button>
+
+              <button
+                type="button"
+                onClick={leaveCall}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-sm"
+              >
+                <LogOut size={16} />
+                Leave
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3 sm:p-5">
+            <StreamVideo client={videoClient}>
+              <StreamCall call={activeCall}>
+                <StreamTheme>
+                  <div className="min-h-[350px]">
+                    <SpeakerLayout />
+                  </div>
+                  <CallControls />
+                </StreamTheme>
+              </StreamCall>
+            </StreamVideo>
+          </div>
+        </div>
+      )}
+
+      {/* STATISTICS */}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
 
         <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
@@ -146,7 +375,8 @@ function Meetings() {
 
       </div>
 
-      {/* Create Meeting Form */}
+      {/* CREATE MEETING FORM */}
+
       {showForm && (
         <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30">
 
@@ -248,7 +478,8 @@ function Meetings() {
         </div>
       )}
 
-      {/* Search */}
+      {/* SEARCH */}
+
       <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#171225] border border-white/10">
         <Search size={18} className="text-gray-400" />
         <input
@@ -259,7 +490,8 @@ function Meetings() {
         />
       </div>
 
-      {/* Meeting List */}
+      {/* MEETING LIST */}
+
       <div className="space-y-4">
 
         <h3 className="text-lg font-semibold">All Meetings</h3>
@@ -317,8 +549,10 @@ function Meetings() {
                 {meeting.status === 'Upcoming' && (
                   <button
                     type="button"
-                    title="Meeting link not configured yet"
-                    className="p-2 rounded-lg bg-violet-600/20 text-violet-300"
+                    title="Start or join this meeting's video room"
+                    onClick={() => startOrJoinCall(`meeting-${meeting.id}`)}
+                    disabled={joiningCall || Boolean(activeCall)}
+                    className="p-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 disabled:opacity-50"
                   >
                     <ArrowUpRight size={18} />
                   </button>
