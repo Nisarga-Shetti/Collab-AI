@@ -46,6 +46,7 @@ const notificationsRoute = require('./routes/notifications');
 const teamRoute = require('./routes/team');
 const analyticsRoute = require('./routes/analytics');
 const videoRoute = require('./routes/video');
+const meetingsRoute = require('./routes/meetings');
 
 // Home route
 app.get('/', (req, res) => {
@@ -94,14 +95,17 @@ app.use('/api/activity', activityRoute);
 // Notifications API
 app.use('/api/notifications', notificationsRoute);
 
-// Team Members API
+// Team Route API
 app.use('/api/team', teamRoute);
 
-//Team Members API
+//Analytics Route API
 app.use('/api/analytics', analyticsRoute);
 
-//Team Members API
+//Video Route API
 app.use('/api/video', videoRoute);
+
+//Meetings Route API
+app.use('/api/meetings', meetingsRoute);
 
 // Direct task test route
 app.get('/api/tasks/test-direct', (req, res) => {
