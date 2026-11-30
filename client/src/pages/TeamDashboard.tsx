@@ -1,5 +1,17 @@
-
 import { useEffect, useState } from 'react'
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  PieChart,
+  Pie,
+  Cell,
+  Legend
+} from 'recharts'
 import { useAuth } from '@clerk/react'
 import {
   Activity,
@@ -167,6 +179,59 @@ export default function TeamDashboard() {
     }
   })
 
+  // TEAM PERFORMANCE INSIGHTS
+  const membersWithTasks = memberWorkload.filter(
+    member => member.total > 0
+  )
+
+  const topPerformer = [...membersWithTasks].sort(
+    (a, b) =>
+      (b.completed / b.total) - (a.completed / a.total)
+  )[0]
+
+  const mostLoadedMember = [...memberWorkload].sort(
+    (a, b) => b.total - a.total
+  )[0]
+
+  const membersWithPendingTasks = memberWorkload.filter(
+    member => member.pending > 0
+  ).length
+
+    // TEAM PERFORMANCE ANALYTICS
+
+  const memberCompletionData = memberWorkload.map(member => ({
+    name: member.name,
+    completed: member.completed,
+    inProgress: member.inProgress,
+    pending: member.pending,
+    total: member.total,
+    completion: member.total > 0
+      ? Math.round((member.completed / member.total) * 100)
+      : 0
+  }))
+
+  const workloadDistributionData = memberWorkload
+    .filter(member => member.total > 0)
+    .map(member => ({
+      name: member.name,
+      value: member.total
+    }))
+
+  const taskStatusData = [
+    { name: 'Completed', value: completedTasks },
+    { name: 'In Progress', value: inProgressTasks },
+    { name: 'To Do', value: pendingTasks }
+  ]
+
+  const CHART_COLORS = [
+    '#a855f7',
+    '#3b82f6',
+    '#22c55e',
+    '#eab308',
+    '#ec4899',
+    '#06b6d4'
+  ]
+
   // TASK PRIORITY STATISTICS
   const highPriority = tasks.filter(
     task => task.priority === 'High'
@@ -329,6 +394,65 @@ export default function TeamDashboard() {
 
       </div>
 
+      {/* TEAM PERFORMANCE INSIGHTS */}
+      <div>
+        <h2 className="mb-4 text-lg font-semibold text-white">
+          Team Performance Insights
+        </h2>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+
+          {/* TOP PERFORMER */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-400">Top Performing Member</p>
+              <CheckCircle2 className="text-green-400" size={23} />
+            </div>
+            <h3 className="mt-3 text-xl font-bold text-white">
+              {topPerformer ? topPerformer.name : 'No data'}
+            </h3>
+            <p className="mt-2 text-xs text-gray-500">
+              {topPerformer
+                ? `${Math.round((topPerformer.completed / topPerformer.total) * 100)}% task completion`
+                : 'No assigned tasks yet'}
+            </p>
+          </div>
+
+          {/* MOST LOADED MEMBER */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-400">Most Loaded Member</p>
+              <Users className="text-blue-400" size={23} />
+            </div>
+            <h3 className="mt-3 text-xl font-bold text-white">
+              {mostLoadedMember && mostLoadedMember.total > 0
+                ? mostLoadedMember.name
+                : 'No data'}
+            </h3>
+            <p className="mt-2 text-xs text-gray-500">
+              {mostLoadedMember && mostLoadedMember.total > 0
+                ? `${mostLoadedMember.total} assigned tasks`
+                : 'No assigned tasks yet'}
+            </p>
+          </div>
+
+          {/* MEMBERS WITH PENDING TASKS */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <div className="flex items-center justify-between">
+              <p className="text-sm text-gray-400">Members With Pending Tasks</p>
+              <ListTodo className="text-yellow-400" size={23} />
+            </div>
+            <h3 className="mt-3 text-3xl font-bold text-white">
+              {membersWithPendingTasks}
+            </h3>
+            <p className="mt-2 text-xs text-gray-500">
+              Members with tasks yet to complete
+            </p>
+          </div>
+
+        </div>
+      </div>
+
       {/* OVERALL TEAM PROGRESS */}
       <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
 
@@ -477,6 +601,214 @@ export default function TeamDashboard() {
             })}
           </div>
         )}
+      </div>
+
+      {/* TEAM PERFORMANCE ANALYTICS */}
+      <div className="space-y-5">
+
+        <div>
+          <h2 className="text-lg font-semibold text-white">
+            Team Performance Analytics
+          </h2>
+          <p className="mt-1 text-xs text-gray-400">
+            Visual insights into team productivity and task distribution
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+
+          {/* MEMBER TASK COMPLETION */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <h3 className="mb-1 font-semibold text-white">
+              Individual Task Progress
+            </h3>
+            <p className="mb-5 text-xs text-gray-400">
+              Completed, in-progress and pending tasks per member
+            </p>
+
+            {memberCompletionData.length === 0 ? (
+              <p className="py-10 text-center text-sm text-gray-400">
+                No team data available.
+              </p>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <BarChart data={memberCompletionData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ffffff15" />
+                  <XAxis
+                    dataKey="name"
+                    tick={{ fill: '#9ca3af', fontSize: 11 }}
+                    angle={-15}
+                    textAnchor="end"
+                    height={65}
+                  />
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{ fill: '#9ca3af', fontSize: 11 }}
+                  />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#171326',
+                      border: '1px solid #6b21a8',
+                      borderRadius: '8px',
+                      color: '#fff'
+                    }}
+                  />
+                  <Legend />
+                  <Bar dataKey="completed" name="Completed" fill="#22c55e" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="inProgress" name="In Progress" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="pending" name="To Do" fill="#eab308" radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+
+          {/* WORKLOAD DISTRIBUTION */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <h3 className="mb-1 font-semibold text-white">
+              Workload Distribution
+            </h3>
+            <p className="mb-5 text-xs text-gray-400">
+              Assigned task distribution across team members
+            </p>
+
+            {workloadDistributionData.length === 0 ? (
+              <p className="py-10 text-center text-sm text-gray-400">
+                No assigned tasks available.
+              </p>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={workloadDistributionData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={100}
+                    innerRadius={55}
+                    paddingAngle={3}
+                    label={({ name, percent }) =>
+                      `${name} ${((percent ?? 0) * 100).toFixed(0)}%`
+                    }
+                  >
+                    {workloadDistributionData.map((_, index) => (
+                      <Cell
+                        key={`workload-${index}`}
+                        fill={CHART_COLORS[index % CHART_COLORS.length]}
+                      />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#171326',
+                      border: '1px solid #6b21a8',
+                      borderRadius: '8px',
+                      color: '#fff'
+                    }}
+                  />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+
+          {/* OVERALL TASK STATUS */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <h3 className="mb-1 font-semibold text-white">
+              Overall Task Status
+            </h3>
+            <p className="mb-5 text-xs text-gray-400">
+              Comparison of completed and outstanding tasks
+            </p>
+
+            {totalTasks === 0 ? (
+              <p className="py-10 text-center text-sm text-gray-400">
+                No tasks available.
+              </p>
+            ) : (
+              <ResponsiveContainer width="100%" height={300}>
+                <PieChart>
+                  <Pie
+                    data={taskStatusData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={105}
+                    innerRadius={60}
+                    paddingAngle={3}
+                    label={({ name, value }) => `${name}: ${value}`}
+                  >
+                    <Cell fill="#22c55e" />
+                    <Cell fill="#3b82f6" />
+                    <Cell fill="#eab308" />
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: '#171326',
+                      border: '1px solid #6b21a8',
+                      borderRadius: '8px',
+                      color: '#fff'
+                    }}
+                  />
+                  <Legend />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
+          </div>
+
+          {/* TEAM PRODUCTIVITY RANKING */}
+          <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
+            <h3 className="mb-1 font-semibold text-white">
+              Team Productivity Ranking
+            </h3>
+            <p className="mb-5 text-xs text-gray-400">
+              Members ranked by completed task percentage
+            </p>
+
+            <div className="space-y-5">
+              {[...memberCompletionData]
+                .sort((a, b) =>
+                  b.completion - a.completion || b.total - a.total
+                )
+                .map((member, index) => (
+                  <div key={member.name}>
+                    <div className="mb-2 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-purple-500/15 text-xs font-bold text-purple-300">
+                          {index + 1}
+                        </span>
+                        <span className="text-sm font-medium text-white">
+                          {member.name}
+                        </span>
+                      </div>
+                      <span className="text-sm font-semibold text-green-400">
+                        {member.completion}%
+                      </span>
+                    </div>
+
+                    <div className="h-2 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-purple-500 transition-all"
+                        style={{ width: `${member.completion}%` }}
+                      />
+                    </div>
+
+                    <p className="mt-1 text-xs text-gray-500">
+                      {member.completed} completed out of {member.total} tasks
+                    </p>
+                  </div>
+                ))}
+
+              {memberCompletionData.length === 0 && (
+                <p className="py-8 text-center text-sm text-gray-400">
+                  No team members available.
+                </p>
+              )}
+            </div>
+          </div>
+
+        </div>
       </div>
 
       {/* TASK PRIORITY */}
