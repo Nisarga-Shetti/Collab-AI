@@ -401,13 +401,13 @@ export default function TeamDashboard() {
           </div>
         </div>
 
-        {membersWithTasks.length === 0 ? (
+        {memberWorkload.length === 0 ? (
           <p className="py-8 text-center text-sm text-gray-400">
             No assigned tasks available yet.
           </p>
         ) : (
           <div className="space-y-5">
-            {membersWithTasks.map(member => {
+            {memberWorkload.map(member => {
               const percentage = Math.round(
                 (member.completed / member.total) * 100
               )

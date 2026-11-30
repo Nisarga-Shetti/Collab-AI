@@ -1,5 +1,5 @@
 import TeamDashboard from './pages/TeamDashboard'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import {
   LayoutDashboard,
@@ -592,7 +592,8 @@ function Overview({
 }
 
 function App() {
-  const { getToken } = useAuth()
+  const { getToken, isLoaded, isSignedIn, userId } = useAuth()
+  const invitationCheckRef = useRef<string | null>(null)
 
   const [activeMenu, setActiveMenu] = useState('Overview')
   const [search, setSearch] = useState('')
@@ -633,6 +634,50 @@ function App() {
   useEffect(() => {
     loadNotifications()
   }, [getToken])
+
+  // Automatically link an accepted team invitation
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || !userId) {
+      return
+    }
+
+    if (invitationCheckRef.current === userId) {
+      return
+    }
+
+    invitationCheckRef.current = userId
+
+    async function acceptInvitation() {
+      try {
+        const token = await getToken()
+
+        if (!token) {
+          return
+        }
+
+        const response = await fetch(
+          'http://127.0.0.1:5000/api/team/accept-invitation',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            }
+          }
+        )
+
+        const data = await response.json()
+
+        if (response.ok && data.linked) {
+          console.log('Team invitation accepted and account linked!')
+        }
+      } catch (error) {
+        console.error('Invitation acceptance error:', error)
+      }
+    }
+
+    acceptInvitation()
+  }, [isLoaded, isSignedIn, userId, getToken])
 
   // Mark One Notification as Read
   async function markNotificationAsRead(id: number) {
@@ -1017,3 +1062,6 @@ function App() {
 }
 
 export default App
+
+
+
