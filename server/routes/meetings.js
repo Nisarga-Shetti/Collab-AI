@@ -53,6 +53,52 @@ router.get('/', (req, res) => {
 });
 
 // ==========================================
+// GET MEETING INVITATIONS
+// ==========================================
+
+router.get('/invitations', (req, res) => {
+    const sql = `
+        SELECT
+            mp.id AS invitation_id,
+            mp.meeting_id,
+            mp.invitation_status,
+            mp.invited_at,
+            mp.responded_at,
+            m.title,
+            m.description,
+            m.scheduled_at,
+            m.room_id,
+            m.status AS meeting_status,
+            tm.name AS organizer_name
+        FROM meeting_participants mp
+        INNER JOIN meetings m
+            ON mp.meeting_id = m.id
+        INNER JOIN team_members tm
+            ON m.owner_user_id = tm.owner_user_id
+            AND tm.user_id = m.created_by_user_id
+        WHERE mp.user_id = ?
+        ORDER BY mp.invited_at DESC
+    `;
+
+    db.query(sql, [req.userId], (err, results) => {
+        if (err) {
+            console.error('GET MEETING INVITATIONS ERROR:', err.message);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Could not load meeting invitations'
+            });
+        }
+
+        res.json({
+            success: true,
+            count: results.length,
+            invitations: results
+        });
+    });
+});
+
+// ==========================================
 // CREATE MEETING
 // ==========================================
 
@@ -129,6 +175,124 @@ router.post('/', (req, res) => {
 });
 
 // ==========================================
+// INVITE TEAM MEMBERS TO A MEETING
+// ==========================================
+
+router.post('/:id/invitations', (req, res) => {
+    const meetingId = Number(req.params.id);
+    const { team_member_ids } = req.body;
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    if (!Array.isArray(team_member_ids) || team_member_ids.length === 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Select at least one team member'
+        });
+    }
+
+    const memberIds = [...new Set(
+        team_member_ids.map(Number)
+    )];
+
+    if (memberIds.some(id => !Number.isInteger(id) || id <= 0)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid team member IDs'
+        });
+    }
+
+    // Verify that this meeting belongs to the organizer.
+    db.query(
+        'SELECT id FROM meetings WHERE id = ? AND owner_user_id = ?',
+        [meetingId, req.userId],
+        (meetingErr, meetingResults) => {
+            if (meetingErr) {
+                console.error('CHECK MEETING ERROR:', meetingErr.message);
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not verify meeting'
+                });
+            }
+
+            if (meetingResults.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Meeting not found'
+                });
+            }
+
+            // Only invite team members who have accepted their team invitation.
+            const placeholders = memberIds.map(() => '?').join(',');
+
+            const memberSql = `
+                SELECT id, user_id, email
+                FROM team_members
+                WHERE owner_user_id = ?
+                AND id IN (${placeholders})
+                AND user_id IS NOT NULL
+            `;
+
+            db.query(
+                memberSql,
+                [req.userId, ...memberIds],
+                (memberErr, members) => {
+                    if (memberErr) {
+                        console.error('GET INVITED MEMBERS ERROR:', memberErr.message);
+                        return res.status(500).json({
+                            success: false,
+                            message: 'Could not load team members'
+                        });
+                    }
+
+                    if (members.length === 0) {
+                        return res.status(400).json({
+                            success: false,
+                            message: 'No accepted team members were selected'
+                        });
+                    }
+
+                    const values = members.map(member => [
+                        meetingId,
+                        req.userId,
+                        member.id,
+                        member.user_id,
+                        member.email
+                    ]);
+
+                    const insertSql = `
+                        INSERT IGNORE INTO meeting_participants
+                        (meeting_id, owner_user_id, team_member_id, user_id, invited_email)
+                        VALUES ?
+                    `;
+
+                    db.query(insertSql, [values], (insertErr, result) => {
+                        if (insertErr) {
+                            console.error('CREATE MEETING INVITATIONS ERROR:', insertErr.message);
+                            return res.status(500).json({
+                                success: false,
+                                message: 'Could not send meeting invitations'
+                            });
+                        }
+
+                        res.status(201).json({
+                            success: true,
+                            message: 'Meeting invitations created successfully',
+                            invited_count: result.affectedRows
+                        });
+                    });
+                }
+            );
+        }
+    );
+});
+
+// ==========================================
 // UPDATE MEETING
 // ==========================================
 
@@ -178,6 +342,61 @@ router.put('/:id', (req, res) => {
         res.json({
             success: true,
             message: 'Meeting updated successfully'
+        });
+    });
+});
+
+// ==========================================
+// ACCEPT OR DECLINE MEETING INVITATION
+// ==========================================
+
+router.patch('/invitations/:id/respond', (req, res) => {
+    const invitationId = Number(req.params.id);
+    const { status } = req.body;
+
+    if (!Number.isInteger(invitationId) || invitationId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid invitation ID'
+        });
+    }
+
+    if (!['Accepted', 'Declined'].includes(status)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Response must be Accepted or Declined'
+        });
+    }
+
+    const sql = `
+        UPDATE meeting_participants
+        SET invitation_status = ?,
+            responded_at = NOW()
+        WHERE id = ?
+        AND user_id = ?
+        AND invitation_status = 'Pending'
+    `;
+
+    db.query(sql, [status, invitationId, req.userId], (err, result) => {
+        if (err) {
+            console.error('MEETING INVITATION RESPONSE ERROR:', err.message);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Could not update invitation'
+            });
+        }
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'Pending invitation not found'
+            });
+        }
+
+        res.json({
+            success: true,
+            message: `Meeting invitation ${status.toLowerCase()} successfully`
         });
     });
 });
