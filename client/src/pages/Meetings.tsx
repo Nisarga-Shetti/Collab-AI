@@ -57,8 +57,7 @@ type MeetingInvitation = {
 }
 
 function Meetings() {
-  const { getToken } = useAuth()
-
+const { getToken, userId } = useAuth()
   // VIDEO CALL STATES
 
   const [videoClient, setVideoClient] =
@@ -235,6 +234,7 @@ function Meetings() {
         (data.members || []).filter(
           (member: TeamMember) =>
             member.user_id !== null &&
+            member.user_id !== userId &&
             member.invitation_status === 'accepted'
         )
       )

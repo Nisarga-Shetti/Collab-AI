@@ -30,6 +30,11 @@ app.use(clerkMiddleware({
 
 // Common middleware
 app.use(cors());
+
+app.use(clerkMiddleware({
+    publishableKey: clerkKey
+}));
+
 app.use(express.json());
 
 // API request logging
