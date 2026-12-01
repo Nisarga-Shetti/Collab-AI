@@ -23,14 +23,10 @@ app.use((req, res, next) => {
     next();
 });
 
-// Clerk authentication middleware
-app.use(clerkMiddleware({
-    publishableKey: clerkKey
-}));
-
 // Common middleware
 app.use(cors());
 
+// Clerk authentication middleware
 app.use(clerkMiddleware({
     publishableKey: clerkKey
 }));
@@ -51,6 +47,7 @@ const notificationsRoute = require('./routes/notifications');
 const teamRoute = require('./routes/team');
 const analyticsRoute = require('./routes/analytics');
 const videoRoute = require('./routes/video');
+const chatRoute = require('./routes/chat');
 const meetingsRoute = require('./routes/meetings');
 
 // Home route
@@ -108,6 +105,9 @@ app.use('/api/analytics', analyticsRoute);
 
 //Video Route API
 app.use('/api/video', videoRoute);
+
+//Chat Route API
+app.use('/api/chat', chatRoute);
 
 //Meetings Route API
 app.use('/api/meetings', meetingsRoute);
