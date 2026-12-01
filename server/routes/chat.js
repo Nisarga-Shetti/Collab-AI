@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
@@ -97,17 +96,21 @@ router.get('/contacts', async (req, res) => {
     try {
         const sql = `
             SELECT
-                user_id,
-                owner_user_id,
-                name,
-                email,
-                role
-            FROM team_members
-            WHERE invitation_status = 'accepted'
-              AND (
-                  owner_user_id = ?
-                  OR user_id = ?
-              )
+                tm.user_id,
+                tm.owner_user_id,
+                tm.name,
+                tm.email,
+                tm.role,
+                owner.name AS owner_name
+            FROM team_members tm
+            LEFT JOIN team_members owner
+                ON owner.user_id = tm.owner_user_id
+            AND owner.owner_user_id = owner.user_id
+            WHERE tm.invitation_status = 'accepted'
+            AND (
+                tm.owner_user_id = ?
+                OR tm.user_id = ?
+            )
         `;
 
         db.query(sql, [req.userId, req.userId], async (err, rows) => {
@@ -137,16 +140,26 @@ router.get('/contacts', async (req, res) => {
                     [...contactIds].map(async id => {
                         const user = await clerkClient.users.getUser(id);
 
-                        const databaseMember = rows.find(
-                            row => row.user_id === id
+                        const contactRow = rows.find(
+                            row => row.user_id === id || row.owner_user_id === id
                         );
 
-                        const name = [
+                        const databaseName = contactRow
+                            ? (
+                                contactRow.user_id === id
+                                    ? contactRow.name
+                                    : contactRow.owner_name
+                            )
+                            : null;
+
+                        const clerkName = [
                             user.firstName,
                             user.lastName
-                        ].filter(Boolean).join(' ') ||
-                        databaseMember?.name ||
-                        'CollabAI Member';
+                        ].filter(Boolean).join(' ');
+
+                        const name = databaseName?.trim() ||
+                            clerkName ||
+                            'CollabAI Member';
 
                         return {
                             id,
