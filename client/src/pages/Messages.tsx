@@ -37,6 +37,7 @@ type Chat = {
   preview: string
   time: string
   messages: ChatMessage[]
+  unreadCount: number
 }
 
 const avatarColors = [
@@ -240,6 +241,10 @@ function Messages() {
                     messages: [...chat.messages, newMessage],
                     preview: newMessage.text,
                     time: newMessage.time,
+                    unreadCount:
+                      newMessage.own || chat.id === activeChat
+                        ? chat.unreadCount
+                        : chat.unreadCount + 1,
                   }
                 })
               )
@@ -264,6 +269,7 @@ function Messages() {
               preview: latestMessage?.text || 'Start a conversation',
               time: latestMessage?.time || '',
               messages,
+              unreadCount: 0,
             })
           } catch (channelError) {
             console.error(
