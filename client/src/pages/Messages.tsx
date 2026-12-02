@@ -91,6 +91,8 @@ function Messages() {
 
   const [chats, setChats] = useState<Chat[]>([])
   const [activeChat, setActiveChat] = useState('')
+  const activeChatRef = useRef('') 
+  activeChatRef.current = activeChat
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -242,7 +244,7 @@ function Messages() {
                     preview: newMessage.text,
                     time: newMessage.time,
                     unreadCount:
-                      newMessage.own || chat.id === activeChat
+                      newMessage.own || chat.id === activeChatRef.current
                         ? chat.unreadCount
                         : chat.unreadCount + 1,
                   }
