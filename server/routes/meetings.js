@@ -1,8 +1,27 @@
+
 const express = require('express');
 const router = express.Router();
 
 const db = require('../db');
 const { getAuth } = require('@clerk/express');
+
+// ==========================================
+// NOTIFICATION HELPER
+// ==========================================
+
+const createNotification = (userId, title, message, type) => {
+    const sql = `
+        INSERT INTO notifications
+        (user_id, title, message, type)
+        VALUES (?, ?, ?, ?)
+    `;
+
+    db.query(sql, [userId, title, message, type], err => {
+        if (err) {
+            console.error('MEETING NOTIFICATION ERROR:', err.message);
+        }
+    });
+};
 
 // ==========================================
 // AUTHENTICATION
@@ -160,6 +179,13 @@ router.post('/', (req, res) => {
             });
         }
 
+        createNotification(
+            req.userId,
+            'Meeting Created',
+            `You created the meeting "${title.trim()}".`,
+            'meeting_created'
+        );
+
         res.status(201).json({
             success: true,
             message: 'Meeting created successfully',
@@ -196,9 +222,7 @@ router.post('/:id/invitations', (req, res) => {
         });
     }
 
-    const memberIds = [...new Set(
-        team_member_ids.map(Number)
-    )];
+    const memberIds = [...new Set(team_member_ids.map(Number))];
 
     if (memberIds.some(id => !Number.isInteger(id) || id <= 0)) {
         return res.status(400).json({
@@ -207,13 +231,13 @@ router.post('/:id/invitations', (req, res) => {
         });
     }
 
-    // Verify that this meeting belongs to the organizer.
     db.query(
-        'SELECT id FROM meetings WHERE id = ? AND owner_user_id = ?',
+        'SELECT id, title FROM meetings WHERE id = ? AND owner_user_id = ?',
         [meetingId, req.userId],
         (meetingErr, meetingResults) => {
             if (meetingErr) {
                 console.error('CHECK MEETING ERROR:', meetingErr.message);
+
                 return res.status(500).json({
                     success: false,
                     message: 'Could not verify meeting'
@@ -227,7 +251,7 @@ router.post('/:id/invitations', (req, res) => {
                 });
             }
 
-            // Only invite team members who have accepted their team invitation.
+            const meeting = meetingResults[0];
             const placeholders = memberIds.map(() => '?').join(',');
 
             const memberSql = `
@@ -244,6 +268,7 @@ router.post('/:id/invitations', (req, res) => {
                 (memberErr, members) => {
                     if (memberErr) {
                         console.error('GET INVITED MEMBERS ERROR:', memberErr.message);
+
                         return res.status(500).json({
                             success: false,
                             message: 'Could not load team members'
@@ -257,35 +282,78 @@ router.post('/:id/invitations', (req, res) => {
                         });
                     }
 
-                    const values = members.map(member => [
-                        meetingId,
-                        req.userId,
-                        member.id,
-                        member.user_id,
-                        member.email
-                    ]);
+                    const userIds = members.map(member => member.user_id);
+                    const userPlaceholders = userIds.map(() => '?').join(',');
 
-                    const insertSql = `
-                        INSERT IGNORE INTO meeting_participants
-                        (meeting_id, owner_user_id, team_member_id, user_id, invited_email)
-                        VALUES ?
+                    const existingSql = `
+                        SELECT user_id
+                        FROM meeting_participants
+                        WHERE meeting_id = ?
+                        AND user_id IN (${userPlaceholders})
                     `;
 
-                    db.query(insertSql, [values], (insertErr, result) => {
-                        if (insertErr) {
-                            console.error('CREATE MEETING INVITATIONS ERROR:', insertErr.message);
-                            return res.status(500).json({
-                                success: false,
-                                message: 'Could not send meeting invitations'
+                    db.query(
+                        existingSql,
+                        [meetingId, ...userIds],
+                        (existingErr, existingRows) => {
+                            if (existingErr) {
+                                console.error('CHECK EXISTING INVITATIONS ERROR:', existingErr.message);
+
+                                return res.status(500).json({
+                                    success: false,
+                                    message: 'Could not verify existing invitations'
+                                });
+                            }
+
+                            const existingUsers = new Set(
+                                existingRows.map(row => row.user_id)
+                            );
+
+                            const newMembers = members.filter(
+                                member => !existingUsers.has(member.user_id)
+                            );
+
+                            const values = members.map(member => [
+                                meetingId,
+                                req.userId,
+                                member.id,
+                                member.user_id,
+                                member.email
+                            ]);
+
+                            const insertSql = `
+                                INSERT IGNORE INTO meeting_participants
+                                (meeting_id, owner_user_id, team_member_id, user_id, invited_email)
+                                VALUES ?
+                            `;
+
+                            db.query(insertSql, [values], (insertErr, result) => {
+                                if (insertErr) {
+                                    console.error('CREATE MEETING INVITATIONS ERROR:', insertErr.message);
+
+                                    return res.status(500).json({
+                                        success: false,
+                                        message: 'Could not send meeting invitations'
+                                    });
+                                }
+
+                                newMembers.forEach(member => {
+                                    createNotification(
+                                        member.user_id,
+                                        'Meeting Invitation',
+                                        `You have been invited to "${meeting.title}".`,
+                                        'meeting_invitation'
+                                    );
+                                });
+
+                                res.status(201).json({
+                                    success: true,
+                                    message: 'Meeting invitations created successfully',
+                                    invited_count: result.affectedRows
+                                });
                             });
                         }
-
-                        res.status(201).json({
-                            success: true,
-                            message: 'Meeting invitations created successfully',
-                            invited_count: result.affectedRows
-                        });
-                    });
+                    );
                 }
             );
         }
@@ -339,6 +407,13 @@ router.put('/:id', (req, res) => {
             });
         }
 
+        createNotification(
+            req.userId,
+            'Meeting Updated',
+            `You updated the meeting "${title.trim()}".`,
+            'meeting_updated'
+        );
+
         res.json({
             success: true,
             message: 'Meeting updated successfully'
@@ -368,35 +443,71 @@ router.patch('/invitations/:id/respond', (req, res) => {
         });
     }
 
-    const sql = `
-        UPDATE meeting_participants
-        SET invitation_status = ?,
-            responded_at = NOW()
-        WHERE id = ?
-        AND user_id = ?
-        AND invitation_status = 'Pending'
+    const findSql = `
+        SELECT mp.id, m.owner_user_id, m.title
+        FROM meeting_participants mp
+        INNER JOIN meetings m ON mp.meeting_id = m.id
+        WHERE mp.id = ?
+        AND mp.user_id = ?
+        AND mp.invitation_status = 'Pending'
     `;
 
-    db.query(sql, [status, invitationId, req.userId], (err, result) => {
-        if (err) {
-            console.error('MEETING INVITATION RESPONSE ERROR:', err.message);
+    db.query(findSql, [invitationId, req.userId], (findErr, rows) => {
+        if (findErr) {
+            console.error('FIND MEETING INVITATION ERROR:', findErr.message);
 
             return res.status(500).json({
                 success: false,
-                message: 'Could not update invitation'
+                message: 'Could not find meeting invitation'
             });
         }
 
-        if (result.affectedRows === 0) {
+        if (rows.length === 0) {
             return res.status(404).json({
                 success: false,
                 message: 'Pending invitation not found'
             });
         }
 
-        res.json({
-            success: true,
-            message: `Meeting invitation ${status.toLowerCase()} successfully`
+        const invitation = rows[0];
+
+        const updateSql = `
+            UPDATE meeting_participants
+            SET invitation_status = ?,
+                responded_at = NOW()
+            WHERE id = ?
+            AND user_id = ?
+            AND invitation_status = 'Pending'
+        `;
+
+        db.query(updateSql, [status, invitationId, req.userId], (err, result) => {
+            if (err) {
+                console.error('MEETING INVITATION RESPONSE ERROR:', err.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not update invitation'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Pending invitation not found'
+                });
+            }
+
+            createNotification(
+                invitation.owner_user_id,
+                `Meeting Invitation ${status}`,
+                `A team member ${status.toLowerCase()} your invitation to "${invitation.title}".`,
+                `meeting_invitation_${status.toLowerCase()}`
+            );
+
+            res.json({
+                success: true,
+                message: `Meeting invitation ${status.toLowerCase()} successfully`
+            });
         });
     });
 });
@@ -439,6 +550,13 @@ router.patch('/:id/status', (req, res) => {
             });
         }
 
+        createNotification(
+            req.userId,
+            'Meeting Status Updated',
+            `You changed a meeting's status to "${status}".`,
+            'meeting_status_updated'
+        );
+
         res.json({
             success: true,
             message: 'Meeting status updated successfully'
@@ -451,33 +569,64 @@ router.patch('/:id/status', (req, res) => {
 // ==========================================
 
 router.delete('/:id', (req, res) => {
-    const sql = `
-        DELETE FROM meetings
-        WHERE id = ? AND owner_user_id = ?
-    `;
+    db.query(
+        'SELECT title FROM meetings WHERE id = ? AND owner_user_id = ?',
+        [req.params.id, req.userId],
+        (findErr, rows) => {
+            if (findErr) {
+                console.error('FIND MEETING ERROR:', findErr.message);
 
-    db.query(sql, [req.params.id, req.userId], (err, result) => {
-        if (err) {
-            console.error('DELETE MEETING ERROR:', err.message);
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not find meeting'
+                });
+            }
 
-            return res.status(500).json({
-                success: false,
-                message: 'Could not delete meeting'
+            if (rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Meeting not found'
+                });
+            }
+
+            const meetingTitle = rows[0].title;
+
+            const sql = `
+                DELETE FROM meetings
+                WHERE id = ? AND owner_user_id = ?
+            `;
+
+            db.query(sql, [req.params.id, req.userId], (err, result) => {
+                if (err) {
+                    console.error('DELETE MEETING ERROR:', err.message);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not delete meeting'
+                    });
+                }
+
+                if (result.affectedRows === 0) {
+                    return res.status(404).json({
+                        success: false,
+                        message: 'Meeting not found'
+                    });
+                }
+
+                createNotification(
+                    req.userId,
+                    'Meeting Deleted',
+                    `You deleted the meeting "${meetingTitle}".`,
+                    'meeting_deleted'
+                );
+
+                res.json({
+                    success: true,
+                    message: 'Meeting deleted successfully'
+                });
             });
         }
-
-        if (result.affectedRows === 0) {
-            return res.status(404).json({
-                success: false,
-                message: 'Meeting not found'
-            });
-        }
-
-        res.json({
-            success: true,
-            message: 'Meeting deleted successfully'
-        });
-    });
+    );
 });
 
 module.exports = router;
