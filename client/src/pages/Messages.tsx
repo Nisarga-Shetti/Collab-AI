@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import { StreamChat, type Channel } from 'stream-chat'
@@ -86,6 +85,8 @@ function mapMessages(
 
 function Messages() {
   const { getToken, userId } = useAuth()
+  console.log('MESSAGES CLERK USER ID:', userId)
+  console.log('MESSAGES CLERK USER ID:', userId)
 
   const [chats, setChats] = useState<Chat[]>([])
   const [activeChat, setActiveChat] = useState('')
@@ -152,7 +153,7 @@ function Messages() {
         }
 
         // Connect to Stream Chat
-        const client = StreamChat.getInstance(tokenData.apiKey)
+        const client = new StreamChat(tokenData.apiKey)
         connectedClient = client
 
         await client.connectUser(
