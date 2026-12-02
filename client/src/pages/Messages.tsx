@@ -86,8 +86,6 @@ function mapMessages(
 
 function Messages() {
   const { getToken, userId } = useAuth()
-  console.log('MESSAGES CLERK USER ID:', userId)
-  console.log('MESSAGES CLERK USER ID:', userId)
 
   const [chats, setChats] = useState<Chat[]>([])
   const [activeChat, setActiveChat] = useState('')
@@ -230,6 +228,7 @@ function Messages() {
 
               setChats((currentChats) =>
                 currentChats.map((chat) => {
+
                   if (chat.id !== contact.id) return chat
 
                   const alreadyExists = chat.messages.some(
@@ -271,7 +270,7 @@ function Messages() {
               preview: latestMessage?.text || 'Start a conversation',
               time: latestMessage?.time || '',
               messages,
-              unreadCount: 0,
+              unreadCount: channel.countUnread(),
             })
           } catch (channelError) {
             console.error(
@@ -285,9 +284,9 @@ function Messages() {
 
         setChats(loadedChats)
 
-        if (loadedChats.length > 0) {
-          setActiveChat((current) => current || loadedChats[0].id)
-        }
+        setActiveChat('')
+        activeChatRef.current = ''
+
       } catch (err) {
         console.error('CHAT INITIALIZATION ERROR:', err)
 
@@ -439,9 +438,15 @@ function Messages() {
           {!loading && filteredChats.map((chat) => (
             <button
               key={chat.id}
-              onClick={() => {
+              onClick={async () => {
                 setActiveChat(chat.id)
                 activeChatRef.current = chat.id
+
+                const channel = channelsRef.current.get(chat.id)
+
+                if (channel) {
+                  await channel.markRead()
+                }
 
                 setChats((currentChats) =>
                   currentChats.map((item) =>
@@ -643,7 +648,7 @@ function Messages() {
                 </button>
 
                 <button
-                  onClick={() => void sendMessage()}
+                  onClick={async () => void sendMessage()}
                   disabled={!message.trim() || sending}
                   className="p-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
                   title="Send message"
