@@ -214,18 +214,20 @@ function Messages() {
 
             // Listen for new messages in real time
             channel.on('message.new', (event) => {
-              if (!event.message) return
+              const incoming = event.message
+
+              if (!incoming?.text) return
+
+              const newMessage: ChatMessage = {
+                id: incoming.id || String(incoming.created_at),
+                text: incoming.text,
+                time: formatTime(incoming.created_at),
+                own: incoming.user?.id === userId,
+              }
 
               setChats((currentChats) =>
                 currentChats.map((chat) => {
                   if (chat.id !== contact.id) return chat
-
-                  const newMessage = mapMessages(
-                    [event.message!],
-                    userId
-                  )[0]
-
-                  if (!newMessage) return chat
 
                   const alreadyExists = chat.messages.some(
                     (msg) => msg.id === newMessage.id
@@ -244,7 +246,7 @@ function Messages() {
             })
 
             channelsRef.current.set(contact.id, channel)
-            
+
             const messages = mapMessages(
               channel.messagePaginator.items ?? [],
               userId
