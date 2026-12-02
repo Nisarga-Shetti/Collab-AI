@@ -1,3 +1,4 @@
+
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
@@ -17,6 +18,25 @@ router.use((req, res, next) => {
     req.userId = userId;
     next();
 });
+
+// Create a notification without interrupting the main operation
+const createNotification = (userId, projectId, title, message, type) => {
+    const sql = `
+        INSERT INTO notifications
+        (user_id, project_id, title, message, type)
+        VALUES (?, ?, ?, ?, ?)
+    `;
+
+    db.query(
+        sql,
+        [userId, projectId, title, message, type],
+        (err) => {
+            if (err) {
+                console.error('Project notification error:', err);
+            }
+        }
+    );
+};
 
 // Get only the signed-in user's projects
 router.get('/', (req, res) => {
@@ -43,7 +63,7 @@ router.get('/', (req, res) => {
     });
 });
 
-// Create a project for the signed-in user
+// Create a project
 router.post('/', (req, res) => {
     const {
         name,
@@ -68,8 +88,6 @@ router.post('/', (req, res) => {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
-    console.log('CREATE PROJECT - Clerk User ID:', req.userId);
-    
     const values = [
         req.userId,
         name.trim(),
@@ -90,6 +108,14 @@ router.post('/', (req, res) => {
             });
         }
 
+        createNotification(
+            req.userId,
+            result.insertId,
+            'Project Created',
+            `You created a new project: "${name.trim()}".`,
+            'project_created'
+        );
+
         res.status(201).json({
             success: true,
             message: 'Project created successfully',
@@ -98,7 +124,7 @@ router.post('/', (req, res) => {
     });
 });
 
-// Update only the signed-in user's project
+// Update a project
 router.put('/:id', (req, res) => {
     const { id } = req.params;
     const {
@@ -153,6 +179,14 @@ router.put('/:id', (req, res) => {
             });
         }
 
+        createNotification(
+            req.userId,
+            id,
+            'Project Updated',
+            `You updated the project: "${name.trim()}".`,
+            'project_updated'
+        );
+
         res.json({
             success: true,
             message: 'Project updated successfully'
@@ -160,34 +194,67 @@ router.put('/:id', (req, res) => {
     });
 });
 
-// Delete only the signed-in user's project
+// Delete a project
 router.delete('/:id', (req, res) => {
     const { id } = req.params;
 
-    const sql = `
-        DELETE FROM projects
+    // Get the project name before deleting it
+    const selectSql = `
+        SELECT name FROM projects
         WHERE id = ? AND user_id = ?
     `;
 
-    db.query(sql, [id, req.userId], (err, result) => {
-        if (err) {
-            console.error(err);
+    db.query(selectSql, [id, req.userId], (selectErr, projects) => {
+        if (selectErr) {
+            console.error(selectErr);
             return res.status(500).json({
                 success: false,
-                message: 'Could not delete project'
+                message: 'Could not find project'
             });
         }
 
-        if (result.affectedRows === 0) {
+        if (projects.length === 0) {
             return res.status(404).json({
                 success: false,
                 message: 'Project not found'
             });
         }
 
-        res.json({
-            success: true,
-            message: 'Project deleted successfully'
+        const projectName = projects[0].name;
+
+        const deleteSql = `
+            DELETE FROM projects
+            WHERE id = ? AND user_id = ?
+        `;
+
+        db.query(deleteSql, [id, req.userId], (err, result) => {
+            if (err) {
+                console.error(err);
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not delete project'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Project not found'
+                });
+            }
+
+            createNotification(
+                req.userId,
+                null,
+                'Project Deleted',
+                `You deleted the project: "${projectName}".`,
+                'project_deleted'
+            );
+
+            res.json({
+                success: true,
+                message: 'Project deleted successfully'
+            });
         });
     });
 });

@@ -21,6 +21,8 @@ import {
   Phone,
   Copy,
   LogOut,
+  Pencil,
+  Trash2,
 } from 'lucide-react'
 
 const API = 'http://127.0.0.1:5000/api'
@@ -34,6 +36,7 @@ type Meeting = {
   status: 'Upcoming' | 'Scheduled' | 'Live' | 'Completed' | 'Cancelled'
   room_id: string
   scheduled_at?: string
+  description?: string | null
 }
 
 type TeamMember = {
@@ -57,7 +60,8 @@ type MeetingInvitation = {
 }
 
 function Meetings() {
-const { getToken, userId } = useAuth()
+  const { getToken, userId } = useAuth()
+
   // VIDEO CALL STATES
 
   const [videoClient, setVideoClient] =
@@ -89,7 +93,9 @@ const { getToken, userId } = useAuth()
   // FORM STATES
 
   const [showForm, setShowForm] = useState(false)
+  const [editingMeetingId, setEditingMeetingId] = useState<number | null>(null)
   const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
   const [date, setDate] = useState('')
   const [time, setTime] = useState('')
   const [participants, setParticipants] = useState('')
@@ -115,14 +121,14 @@ const { getToken, userId } = useAuth()
         minute: '2-digit',
       }),
       participants: `${meeting.participant_count} members`,
-      status:
-        meeting.status === 'Completed'
-          ? 'Completed'
-          : meeting.status === 'Cancelled'
-            ? 'Cancelled'
-            : 'Upcoming',
+      status: (
+        ['Scheduled', 'Live', 'Completed', 'Cancelled'].includes(meeting.status)
+          ? meeting.status
+          : 'Upcoming'
+      ) as Meeting['status'],
       room_id: meeting.room_id,
       scheduled_at: meeting.scheduled_at,
+      description: meeting.description || null,
     }
   }
 
@@ -480,16 +486,54 @@ const { getToken, userId } = useAuth()
   }
 
   // ==========================================
-  // CREATE MEETING
+  // RESET AND OPEN MEETING FORM
   // ==========================================
 
-  const createMeeting = async (
-    e: React.FormEvent<HTMLFormElement>
-  ) => {
+  const resetMeetingForm = () => {
+    setTitle('')
+    setDescription('')
+    setDate('')
+    setTime('')
+    setParticipants('')
+    setEditingMeetingId(null)
+    setShowForm(false)
+  }
+
+  const openEditMeeting = (meeting: Meeting) => {
+    if (!meeting.scheduled_at) {
+      setMeetingError('Meeting date is unavailable. Refresh and try again.')
+      return
+    }
+
+    const scheduledDate = new Date(meeting.scheduled_at)
+    const localDate = new Date(
+      scheduledDate.getTime() - scheduledDate.getTimezoneOffset() * 60000
+    )
+
+    setEditingMeetingId(meeting.id)
+    setTitle(meeting.title)
+    setDescription(meeting.description || '')
+    setDate(localDate.toISOString().slice(0, 10))
+    setTime(localDate.toISOString().slice(11, 16))
+    setParticipants(meeting.participants.match(/\d+/)?.[0] || '1')
+    setMeetingError('')
+    setShowForm(true)
+  }
+
+  // ==========================================
+  // CREATE OR UPDATE MEETING
+  // ==========================================
+
+  const saveMeeting = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (!title.trim() || !date || !time || !participants) {
-      setMeetingError('Please complete all meeting details.')
+      setMeetingError('Please complete all required meeting details.')
+      return
+    }
+
+    if (!Number.isInteger(Number(participants)) || Number(participants) < 1) {
+      setMeetingError('Participant count must be a whole number greater than zero.')
       return
     }
 
@@ -498,45 +542,102 @@ const { getToken, userId } = useAuth()
 
     try {
       const token = await getToken()
+      if (!token) throw new Error('Please sign in to manage meetings.')
 
-      if (!token) {
-        throw new Error('Please sign in to schedule a meeting.')
+      const isEditing = editingMeetingId !== null
+      const response = await fetch(
+        isEditing ? `${API}/meetings/${editingMeetingId}` : `${API}/meetings`,
+        {
+          method: isEditing ? 'PUT' : 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            title: title.trim(),
+            description: description.trim() || null,
+            scheduled_at: `${date}T${time}:00`,
+            participant_count: Number(participants),
+          }),
+        }
+      )
+
+      const data = await response.json()
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || `Could not ${isEditing ? 'update' : 'create'} meeting.`)
       }
 
-      const response = await fetch(`${API}/meetings`, {
-        method: 'POST',
+      await loadMeetings()
+      resetMeetingForm()
+      setInvitationMessage(isEditing ? 'Meeting updated successfully.' : 'Meeting created successfully.')
+    } catch (error) {
+      setMeetingError(error instanceof Error ? error.message : 'Unable to save meeting.')
+    } finally {
+      setSavingMeeting(false)
+    }
+  }
+
+  // ==========================================
+  // UPDATE MEETING STATUS
+  // ==========================================
+
+  const updateMeetingStatus = async (meetingId: number, status: 'Scheduled' | 'Live' | 'Completed' | 'Cancelled') => {
+    try {
+      setMeetingError('')
+      const token = await getToken()
+      if (!token) throw new Error('Please sign in to update meeting status.')
+
+      const response = await fetch(`${API}/meetings/${meetingId}/status`, {
+        method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          title: title.trim(),
-          scheduled_at: `${date}T${time}:00`,
-          participant_count: Number(participants),
-        }),
+        body: JSON.stringify({ status }),
       })
-
       const data = await response.json()
-
       if (!response.ok || !data.success) {
-        throw new Error(data.message || 'Could not create meeting.')
+        throw new Error(data.message || 'Could not update meeting status.')
       }
 
       await loadMeetings()
-
-      setTitle('')
-      setDate('')
-      setTime('')
-      setParticipants('')
-      setShowForm(false)
+      setInvitationMessage(`Meeting status changed to ${status}.`)
     } catch (error) {
-      setMeetingError(
-        error instanceof Error
-          ? error.message
-          : 'Unable to create meeting.'
-      )
-    } finally {
-      setSavingMeeting(false)
+      setMeetingError(error instanceof Error ? error.message : 'Unable to update meeting status.')
+    }
+  }
+
+  // ==========================================
+  // DELETE MEETING
+  // ==========================================
+
+  const deleteMeeting = async (meeting: Meeting) => {
+    const confirmed = window.confirm(`Delete "${meeting.title}"? This action cannot be undone.`)
+    if (!confirmed) return
+
+    try {
+      setMeetingError('')
+      const token = await getToken()
+      if (!token) throw new Error('Please sign in to delete meetings.')
+
+      const response = await fetch(`${API}/meetings/${meeting.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await response.json()
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Could not delete meeting.')
+      }
+
+      if (inviteMeetingId === meeting.id) {
+        setInviteMeetingId(null)
+        setSelectedMembers([])
+      }
+      if (editingMeetingId === meeting.id) resetMeetingForm()
+      await loadMeetings()
+      setInvitationMessage('Meeting deleted successfully.')
+    } catch (error) {
+      setMeetingError(error instanceof Error ? error.message : 'Unable to delete meeting.')
     }
   }
 
@@ -549,7 +650,7 @@ const { getToken, userId } = useAuth()
   )
 
   const upcomingCount = meetings.filter(
-    (meeting) => meeting.status === 'Upcoming'
+    (meeting) => meeting.status === 'Upcoming' || meeting.status === 'Scheduled'
   ).length
 
   const completedCount = meetings.filter(
@@ -579,6 +680,7 @@ const { getToken, userId } = useAuth()
 
         <button
           onClick={() => {
+            resetMeetingForm()
             setMeetingError('')
             setShowForm(true)
           }}
@@ -874,22 +976,22 @@ const { getToken, userId } = useAuth()
         )}
       </div>
 
-      {/* CREATE MEETING FORM */}
+      {/* CREATE / EDIT MEETING FORM */}
 
       {showForm && (
         <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30">
           <div className="flex justify-between items-center mb-5">
             <div>
               <h3 className="text-xl font-semibold">
-                Schedule New Meeting
+                {editingMeetingId !== null ? 'Edit Meeting' : 'Schedule New Meeting'}
               </h3>
               <p className="text-sm text-gray-400 mt-1">
-                Add your meeting details.
+                {editingMeetingId !== null ? 'Update the meeting details below.' : 'Add your meeting details.'}
               </p>
             </div>
 
             <button
-              onClick={() => setShowForm(false)}
+              onClick={resetMeetingForm}
               className="p-2 rounded-lg hover:bg-white/10"
               aria-label="Close form"
             >
@@ -897,7 +999,7 @@ const { getToken, userId } = useAuth()
             </button>
           </div>
 
-          <form onSubmit={createMeeting} className="space-y-4">
+          <form onSubmit={saveMeeting} className="space-y-4">
             <div>
               <label className="block text-sm text-gray-300 mb-2">
                 Meeting Title
@@ -908,6 +1010,19 @@ const { getToken, userId } = useAuth()
                 placeholder="Enter meeting title"
                 required
                 className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500"
+              />
+            </div>
+
+            <div>
+              <label className="block text-sm text-gray-300 mb-2">
+                Description (optional)
+              </label>
+              <textarea
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Add meeting agenda or details"
+                rows={3}
+                className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500 resize-y"
               />
             </div>
 
@@ -961,12 +1076,12 @@ const { getToken, userId } = useAuth()
                 disabled={savingMeeting}
                 className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
               >
-                {savingMeeting ? 'Creating...' : 'Create Meeting'}
+                {savingMeeting ? 'Saving...' : editingMeetingId !== null ? 'Save Changes' : 'Create Meeting'}
               </button>
 
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
+                onClick={resetMeetingForm}
                 className="px-6 py-3 rounded-xl bg-white/10"
               >
                 Cancel
@@ -1089,13 +1204,45 @@ const { getToken, userId } = useAuth()
                           ? 'bg-emerald-500/10 text-emerald-400'
                           : meeting.status === 'Cancelled'
                             ? 'bg-red-500/10 text-red-400'
-                            : 'bg-violet-500/10 text-violet-300'
+                            : meeting.status === 'Live'
+                              ? 'bg-red-500/10 text-red-300'
+                              : 'bg-violet-500/10 text-violet-300'
                       }`}
                     >
                       {meeting.status}
                     </span>
 
-                    {meeting.status === 'Upcoming' && (
+                    <select
+                      aria-label={`Change status for ${meeting.title}`}
+                      value={meeting.status === 'Upcoming' ? 'Scheduled' : meeting.status}
+                      onChange={(e) => updateMeetingStatus(meeting.id, e.target.value as 'Scheduled' | 'Live' | 'Completed' | 'Cancelled')}
+                      className="px-2 py-2 rounded-lg bg-[#0b0814] border border-white/10 text-xs text-gray-200 outline-none focus:border-violet-500"
+                    >
+                      <option value="Scheduled">Scheduled</option>
+                      <option value="Live">Live</option>
+                      <option value="Completed">Completed</option>
+                      <option value="Cancelled">Cancelled</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      title="Edit meeting"
+                      onClick={() => openEditMeeting(meeting)}
+                      className="p-2 rounded-lg bg-white/10 text-gray-200 hover:bg-violet-600/30 hover:text-violet-200"
+                    >
+                      <Pencil size={16} />
+                    </button>
+
+                    <button
+                      type="button"
+                      title="Delete meeting"
+                      onClick={() => deleteMeeting(meeting)}
+                      className="p-2 rounded-lg bg-red-500/10 text-red-300 hover:bg-red-500/20"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+
+                    {(meeting.status === 'Upcoming' || meeting.status === 'Scheduled' || meeting.status === 'Live') && (
                       <button
                         type="button"
                         title="Start or join this meeting's video room"

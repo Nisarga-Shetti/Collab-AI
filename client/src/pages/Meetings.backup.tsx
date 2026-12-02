@@ -1,0 +1,1197 @@
+import { useEffect, useState } from 'react'
+import { useAuth } from '@clerk/react'
+import {
+  StreamVideo,
+  StreamCall,
+  StreamVideoClient,
+  StreamTheme,
+  SpeakerLayout,
+  CallControls,
+} from '@stream-io/video-react-sdk'
+
+import {
+  Video,
+  Plus,
+  CalendarDays,
+  Clock,
+  Users,
+  Search,
+  X,
+  ArrowUpRight,
+  Phone,
+  Copy,
+  LogOut,
+} from 'lucide-react'
+
+const API = 'http://127.0.0.1:5000/api'
+
+type Meeting = {
+  id: number
+  title: string
+  date: string
+  time: string
+  participants: string
+  status: 'Upcoming' | 'Scheduled' | 'Live' | 'Completed' | 'Cancelled'
+  room_id: string
+  scheduled_at?: string
+}
+
+type TeamMember = {
+  id: number
+  name: string
+  email: string
+  user_id: string | null
+  invitation_status: string
+}
+
+type MeetingInvitation = {
+  invitation_id: number
+  meeting_id: number
+  invitation_status: 'Pending' | 'Accepted' | 'Declined'
+  title: string
+  description: string | null
+  scheduled_at: string
+  room_id: string
+  meeting_status: string
+  organizer_name: string
+}
+
+function Meetings() {
+const { getToken, userId } = useAuth()
+  // VIDEO CALL STATES
+
+  const [videoClient, setVideoClient] =
+    useState<StreamVideoClient | null>(null)
+
+  const [activeCall, setActiveCall] = useState<any>(null)
+  const [roomId, setRoomId] = useState('')
+  const [joiningCall, setJoiningCall] = useState(false)
+  const [videoError, setVideoError] = useState('')
+
+  // MEETING STATES
+
+  const [meetings, setMeetings] = useState<Meeting[]>([])
+  const [loadingMeetings, setLoadingMeetings] = useState(true)
+  const [meetingError, setMeetingError] = useState('')
+  const [savingMeeting, setSavingMeeting] = useState(false)
+
+  // INVITATION STATES
+
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
+  const [selectedMembers, setSelectedMembers] = useState<number[]>([])
+  const [invitations, setInvitations] = useState<MeetingInvitation[]>([])
+  const [loadingInvitations, setLoadingInvitations] = useState(false)
+  const [invitationError, setInvitationError] = useState('')
+  const [invitationMessage, setInvitationMessage] = useState('')
+  const [sendingInvitations, setSendingInvitations] = useState(false)
+  const [inviteMeetingId, setInviteMeetingId] = useState<number | null>(null)
+
+  // FORM STATES
+
+  const [showForm, setShowForm] = useState(false)
+  const [title, setTitle] = useState('')
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
+  const [participants, setParticipants] = useState('')
+  const [search, setSearch] = useState('')
+
+  // ==========================================
+  // FORMAT DATABASE MEETING
+  // ==========================================
+
+  const formatMeeting = (meeting: any): Meeting => {
+    const scheduledDate = new Date(meeting.scheduled_at)
+
+    return {
+      id: meeting.id,
+      title: meeting.title,
+      date: scheduledDate.toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      }),
+      time: scheduledDate.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+      }),
+      participants: `${meeting.participant_count} members`,
+      status:
+        meeting.status === 'Completed'
+          ? 'Completed'
+          : meeting.status === 'Cancelled'
+            ? 'Cancelled'
+            : 'Upcoming',
+      room_id: meeting.room_id,
+      scheduled_at: meeting.scheduled_at,
+    }
+  }
+
+  // ==========================================
+  // LOAD MEETINGS
+  // ==========================================
+
+  const loadMeetings = async () => {
+    setLoadingMeetings(true)
+    setMeetingError('')
+
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to view meetings.')
+      }
+
+      const response = await fetch(`${API}/meetings`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Could not load meetings.')
+      }
+
+      setMeetings((data.meetings || []).map(formatMeeting))
+    } catch (error) {
+      setMeetingError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load meetings.'
+      )
+    } finally {
+      setLoadingMeetings(false)
+    }
+  }
+
+  // ==========================================
+  // LOAD MEETING INVITATIONS
+  // ==========================================
+
+  const loadInvitations = async () => {
+    try {
+      setLoadingInvitations(true)
+      setInvitationError('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to view invitations.')
+      }
+
+      const response = await fetch(`${API}/meetings/invitations`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Failed to load meeting invitations.'
+        )
+      }
+
+      setInvitations(data.invitations || [])
+    } catch (error) {
+      setInvitationError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to load meeting invitations.'
+      )
+    } finally {
+      setLoadingInvitations(false)
+    }
+  }
+
+  // ==========================================
+  // LOAD ACCEPTED TEAM MEMBERS
+  // ==========================================
+
+  const loadTeamMembers = async () => {
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to load team members.')
+      }
+
+      const response = await fetch(`${API}/team`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to load team members.')
+      }
+
+      setTeamMembers(
+        (data.members || []).filter(
+          (member: TeamMember) =>
+            member.user_id !== null &&
+            member.user_id !== userId &&
+            member.invitation_status === 'accepted'
+        )
+      )
+    } catch (error) {
+      setInvitationError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load team members.'
+      )
+    }
+  }
+
+  // ==========================================
+  // SEND MEETING INVITATIONS
+  // ==========================================
+
+  const sendInvitations = async () => {
+    if (inviteMeetingId === null) {
+      setInvitationError('Please select a meeting.')
+      return
+    }
+
+    if (selectedMembers.length === 0) {
+      setInvitationError('Please select at least one team member.')
+      return
+    }
+
+    try {
+      setSendingInvitations(true)
+      setInvitationError('')
+      setInvitationMessage('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to send invitations.')
+      }
+
+      const response = await fetch(
+        `${API}/meetings/${inviteMeetingId}/invitations`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            team_member_ids: selectedMembers,
+          }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to send invitations.')
+      }
+
+      setInvitationMessage(
+        `${data.invited_count} team member(s) invited successfully.`
+      )
+
+      setSelectedMembers([])
+      setInviteMeetingId(null)
+
+      await loadInvitations()
+    } catch (error) {
+      setInvitationError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to send invitations.'
+      )
+    } finally {
+      setSendingInvitations(false)
+    }
+  }
+
+  // ==========================================
+  // ACCEPT OR DECLINE MEETING INVITATION
+  // ==========================================
+
+  const respondToInvitation = async (
+    invitationId: number,
+    status: 'Accepted' | 'Declined'
+  ) => {
+    try {
+      setInvitationError('')
+      setInvitationMessage('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to respond to this invitation.')
+      }
+
+      const response = await fetch(
+        `${API}/meetings/invitations/${invitationId}/respond`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ status }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Could not update invitation.')
+      }
+
+      setInvitationMessage(
+        status === 'Accepted'
+          ? 'Meeting invitation accepted.'
+          : 'Meeting invitation declined.'
+      )
+
+      await loadInvitations()
+    } catch (error) {
+      setInvitationError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to respond to invitation.'
+      )
+    }
+  }
+
+  // ==========================================
+  // LOAD DATA WHEN PAGE OPENS
+  // ==========================================
+
+  useEffect(() => {
+    loadMeetings()
+  }, [getToken])
+
+  useEffect(() => {
+    loadInvitations()
+  }, [getToken])
+
+  useEffect(() => {
+    loadTeamMembers()
+  }, [getToken])
+
+  // ==========================================
+  // START OR JOIN STREAM VIDEO CALL
+  // ==========================================
+
+  const startOrJoinCall = async (id: string) => {
+    const cleanRoomId = id.trim()
+
+    if (!cleanRoomId) {
+      setVideoError('Please enter a meeting room ID.')
+      return
+    }
+
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanRoomId)) {
+      setVideoError(
+        'Room ID can only contain letters, numbers, hyphens and underscores.'
+      )
+      return
+    }
+
+    if (activeCall) {
+      setVideoError(
+        'Please leave your current call before joining another room.'
+      )
+      return
+    }
+
+    setJoiningCall(true)
+    setVideoError('')
+
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to start a video call.')
+      }
+
+      const response = await fetch(`${API}/video/token`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Could not connect to video service.'
+        )
+      }
+
+      const client = new StreamVideoClient({
+        apiKey: data.apiKey,
+        user: {
+          id: data.userId,
+        },
+        token: data.token,
+      })
+
+      const call = client.call('default', cleanRoomId)
+
+      await call.join({ create: true })
+
+      setVideoClient(client)
+      setActiveCall(call)
+      setRoomId(cleanRoomId)
+    } catch (error) {
+      setVideoError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to join video call.'
+      )
+    } finally {
+      setJoiningCall(false)
+    }
+  }
+
+  // ==========================================
+  // LEAVE VIDEO CALL
+  // ==========================================
+
+  const leaveCall = async () => {
+    try {
+      if (activeCall) {
+        await activeCall.leave()
+      }
+
+      if (videoClient) {
+        await videoClient.disconnectUser()
+      }
+    } catch (error) {
+      console.error('Error leaving video call:', error)
+    } finally {
+      setActiveCall(null)
+      setVideoClient(null)
+      setRoomId('')
+    }
+  }
+
+  // ==========================================
+  // CREATE MEETING
+  // ==========================================
+
+  const createMeeting = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault()
+
+    if (!title.trim() || !date || !time || !participants) {
+      setMeetingError('Please complete all meeting details.')
+      return
+    }
+
+    setSavingMeeting(true)
+    setMeetingError('')
+
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to schedule a meeting.')
+      }
+
+      const response = await fetch(`${API}/meetings`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          title: title.trim(),
+          scheduled_at: `${date}T${time}:00`,
+          participant_count: Number(participants),
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Could not create meeting.')
+      }
+
+      await loadMeetings()
+
+      setTitle('')
+      setDate('')
+      setTime('')
+      setParticipants('')
+      setShowForm(false)
+    } catch (error) {
+      setMeetingError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to create meeting.'
+      )
+    } finally {
+      setSavingMeeting(false)
+    }
+  }
+
+  // ==========================================
+  // FILTER AND STATISTICS
+  // ==========================================
+
+  const filteredMeetings = meetings.filter((meeting) =>
+    meeting.title.toLowerCase().includes(search.toLowerCase())
+  )
+
+  const upcomingCount = meetings.filter(
+    (meeting) => meeting.status === 'Upcoming'
+  ).length
+
+  const completedCount = meetings.filter(
+    (meeting) =>
+      meeting.status === 'Completed' ||
+      meeting.status === 'Cancelled'
+  ).length
+
+  // ==========================================
+  // UI
+  // ==========================================
+
+  return (
+    <div className="space-y-6">
+
+      {/* HEADER */}
+
+      <div className="flex flex-col sm:flex-row justify-between gap-4">
+        <div>
+          <h3 className="text-xl font-semibold">
+            Meetings & Calls
+          </h3>
+          <p className="text-sm text-gray-400 mt-1">
+            Organize meetings and stay connected with your team.
+          </p>
+        </div>
+
+        <button
+          onClick={() => {
+            setMeetingError('')
+            setShowForm(true)
+          }}
+          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition"
+        >
+          <Plus size={18} />
+          Schedule Meeting
+        </button>
+      </div>
+
+      {/* MEETING ERROR */}
+
+      {meetingError && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+          {meetingError}
+        </div>
+      )}
+
+      {/* VIDEO ERROR */}
+
+      {videoError && !activeCall && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+          {videoError}
+        </div>
+      )}
+
+      {/* INSTANT VIDEO CALL */}
+
+      {!activeCall && (
+        <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-violet-600/20 flex items-center justify-center text-violet-300">
+              <Video size={24} />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-semibold">
+                Instant Video Meeting
+              </h3>
+              <p className="text-sm text-gray-400">
+                Create a room or join your team's existing room.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <input
+              value={roomId}
+              onChange={(e) => setRoomId(e.target.value)}
+              placeholder="Enter meeting room ID"
+              className="flex-1 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500"
+            />
+
+            <button
+              type="button"
+              disabled={joiningCall}
+              onClick={() => startOrJoinCall(roomId)}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
+            >
+              <Phone size={18} />
+              {joiningCall ? 'Connecting...' : 'Join Room'}
+            </button>
+
+            <button
+              type="button"
+              disabled={joiningCall}
+              onClick={() => {
+                const newRoomId = `collabai-${Date.now().toString(36)}`
+                setRoomId(newRoomId)
+                startOrJoinCall(newRoomId)
+              }}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+            >
+              <Video size={18} />
+              Create Room
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ACTIVE VIDEO CALL */}
+
+      {activeCall && videoClient && (
+        <div className="rounded-2xl overflow-hidden border border-violet-500/30 bg-[#171225]">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 p-4 border-b border-white/10">
+            <div>
+              <h3 className="font-semibold text-lg">
+                Live Video Meeting
+              </h3>
+              <p className="text-sm text-gray-400">
+                Room ID: {roomId}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(roomId)
+                }}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm"
+              >
+                <Copy size={16} />
+                Copy Room ID
+              </button>
+
+              <button
+                type="button"
+                onClick={leaveCall}
+                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-sm"
+              >
+                <LogOut size={16} />
+                Leave
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3 sm:p-5">
+            <StreamVideo client={videoClient}>
+              <StreamCall call={activeCall}>
+                <StreamTheme>
+                  <div className="min-h-[350px]">
+                    <SpeakerLayout />
+                  </div>
+                  <CallControls />
+                </StreamTheme>
+              </StreamCall>
+            </StreamVideo>
+          </div>
+        </div>
+      )}
+
+      {/* STATISTICS */}
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+        <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
+          <CalendarDays className="text-violet-400" size={23} />
+          <h3 className="text-3xl font-bold mt-4">
+            {meetings.length}
+          </h3>
+          <p className="text-sm text-gray-400 mt-1">
+            Total Meetings
+          </p>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
+          <Video className="text-emerald-400" size={23} />
+          <h3 className="text-3xl font-bold mt-4">
+            {upcomingCount}
+          </h3>
+          <p className="text-sm text-gray-400 mt-1">
+            Upcoming Meetings
+          </p>
+        </div>
+
+        <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
+          <Clock className="text-fuchsia-400" size={23} />
+          <h3 className="text-3xl font-bold mt-4">
+            {completedCount}
+          </h3>
+          <p className="text-sm text-gray-400 mt-1">
+            Completed / Cancelled
+          </p>
+        </div>
+      </div>
+
+      {/* INVITATION FEEDBACK */}
+
+      {invitationError && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+          {invitationError}
+        </div>
+      )}
+
+      {invitationMessage && (
+        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm">
+          {invitationMessage}
+        </div>
+      )}
+
+      {/* RECEIVED MEETING INVITATIONS */}
+
+      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10 space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-semibold">
+              Meeting Invitations
+            </h3>
+            <p className="text-sm text-gray-400 mt-1">
+              Meetings your teammates have invited you to.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadInvitations}
+            disabled={loadingInvitations}
+            className="text-sm text-violet-300 hover:text-violet-200 disabled:opacity-50"
+          >
+            {loadingInvitations ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+
+        {loadingInvitations ? (
+          <p className="text-sm text-gray-400">
+            Loading invitations...
+          </p>
+        ) : invitations.length === 0 ? (
+          <p className="text-sm text-gray-400">
+            You have no meeting invitations yet.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {invitations.map((invitation) => (
+              <div
+                key={invitation.invitation_id}
+                className="p-4 rounded-xl bg-[#0b0814] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4"
+              >
+                <div>
+                  <h4 className="font-semibold">
+                    {invitation.title}
+                  </h4>
+
+                  <p className="text-sm text-gray-400 mt-1">
+                    Organized by {invitation.organizer_name || 'Team member'}
+                  </p>
+
+                  <p className="text-xs text-gray-500 mt-2">
+                    {new Date(invitation.scheduled_at).toLocaleString()}
+                  </p>
+
+                  <span
+                    className={`inline-block mt-2 text-xs px-2.5 py-1 rounded-full ${
+                      invitation.invitation_status === 'Accepted'
+                        ? 'bg-emerald-500/10 text-emerald-400'
+                        : invitation.invitation_status === 'Declined'
+                          ? 'bg-red-500/10 text-red-400'
+                          : 'bg-amber-500/10 text-amber-300'
+                    }`}
+                  >
+                    {invitation.invitation_status}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {invitation.invitation_status === 'Pending' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          respondToInvitation(
+                            invitation.invitation_id,
+                            'Accepted'
+                          )
+                        }
+                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm"
+                      >
+                        Accept
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          respondToInvitation(
+                            invitation.invitation_id,
+                            'Declined'
+                          )
+                        }
+                        className="px-4 py-2 rounded-lg bg-red-600/80 hover:bg-red-500 text-sm"
+                      >
+                        Decline
+                      </button>
+                    </>
+                  )}
+
+                  {invitation.invitation_status === 'Accepted' &&
+                    invitation.meeting_status !== 'Cancelled' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          startOrJoinCall(invitation.room_id)
+                        }
+                        disabled={joiningCall || Boolean(activeCall)}
+                        className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-sm"
+                      >
+                        {joiningCall ? 'Connecting...' : 'Join Meeting'}
+                      </button>
+                    )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* CREATE MEETING FORM */}
+
+      {showForm && (
+        <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30">
+          <div className="flex justify-between items-center mb-5">
+            <div>
+              <h3 className="text-xl font-semibold">
+                Schedule New Meeting
+              </h3>
+              <p className="text-sm text-gray-400 mt-1">
+                Add your meeting details.
+              </p>
+            </div>
+
+            <button
+              onClick={() => setShowForm(false)}
+              className="p-2 rounded-lg hover:bg-white/10"
+              aria-label="Close form"
+            >
+              <X size={20} />
+            </button>
+          </div>
+
+          <form onSubmit={createMeeting} className="space-y-4">
+            <div>
+              <label className="block text-sm text-gray-300 mb-2">
+                Meeting Title
+              </label>
+              <input
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Enter meeting title"
+                required
+                className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm text-gray-300 mb-2">
+                  Date
+                </label>
+                <input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  required
+                  className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm text-gray-300 mb-2">
+                  Time
+                </label>
+                <input
+                  type="time"
+                  value={time}
+                  onChange={(e) => setTime(e.target.value)}
+                  required
+                  className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm text-gray-300 mb-2">
+                  Participants
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={participants}
+                  onChange={(e) => setParticipants(e.target.value)}
+                  placeholder="Number of members"
+                  required
+                  className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="submit"
+                disabled={savingMeeting}
+                className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
+              >
+                {savingMeeting ? 'Creating...' : 'Create Meeting'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="px-6 py-3 rounded-xl bg-white/10"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SEARCH */}
+
+      <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#171225] border border-white/10">
+        <Search size={18} className="text-gray-400" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search meetings..."
+          className="bg-transparent outline-none text-sm w-full"
+        />
+      </div>
+
+      {/* MEETING LIST */}
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="text-lg font-semibold">
+            All Meetings
+          </h3>
+
+          <button
+            type="button"
+            onClick={loadMeetings}
+            disabled={loadingMeetings}
+            className="text-sm text-violet-300 hover:text-violet-200 disabled:opacity-50"
+          >
+            {loadingMeetings ? 'Refreshing...' : 'Refresh'}
+          </button>
+        </div>
+
+        {loadingMeetings && (
+          <p className="text-center text-gray-400 py-8">
+            Loading meetings...
+          </p>
+        )}
+
+        {!loadingMeetings &&
+          filteredMeetings.map((meeting) => (
+            <div key={meeting.id} className="space-y-3">
+              <div className="p-5 rounded-2xl bg-[#171225] border border-white/10 hover:border-violet-500/40 transition">
+                <div className="flex flex-col sm:flex-row justify-between gap-4">
+                  <div className="flex gap-4">
+                    <div className="w-12 h-12 shrink-0 rounded-xl bg-violet-600/15 flex items-center justify-center text-violet-300">
+                      <Video size={23} />
+                    </div>
+
+                    <div>
+                      <h4 className="font-semibold">
+                        {meeting.title}
+                      </h4>
+
+                      <div className="flex flex-wrap gap-4 mt-3 text-xs text-gray-400">
+                        <span className="flex items-center gap-2">
+                          <CalendarDays size={14} />
+                          {meeting.date}
+                        </span>
+
+                        <span className="flex items-center gap-2">
+                          <Clock size={14} />
+                          {meeting.time}
+                        </span>
+
+                        <span className="flex items-center gap-2">
+                          <Users size={14} />
+                          {meeting.participants}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-gray-500 mt-2">
+                        Room ID: {meeting.room_id}
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(meeting.room_id)
+                        }}
+                        className="text-xs text-violet-300 hover:text-violet-200 mt-2"
+                      >
+                        <Copy size={12} className="inline mr-1" />
+                        Copy Room ID
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 flex-wrap">
+                    {(meeting.status === 'Upcoming' || meeting.status === 'Scheduled') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInvitationError('')
+                          setInvitationMessage('')
+                          setSelectedMembers([])
+                          setInviteMeetingId(
+                            inviteMeetingId === meeting.id
+                              ? null
+                              : meeting.id
+                          )
+                        }}
+                        className="px-3 py-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/30 text-xs"
+                      >
+                        {inviteMeetingId === meeting.id
+                          ? 'Close Invites'
+                          : 'Invite Team'}
+                      </button>
+                    )}
+
+                    <span
+                      className={`text-xs px-3 py-2 rounded-full ${
+                        meeting.status === 'Completed'
+                          ? 'bg-emerald-500/10 text-emerald-400'
+                          : meeting.status === 'Cancelled'
+                            ? 'bg-red-500/10 text-red-400'
+                            : 'bg-violet-500/10 text-violet-300'
+                      }`}
+                    >
+                      {meeting.status}
+                    </span>
+
+                    {meeting.status === 'Upcoming' && (
+                      <button
+                        type="button"
+                        title="Start or join this meeting's video room"
+                        onClick={() =>
+                          startOrJoinCall(meeting.room_id)
+                        }
+                        disabled={joiningCall || Boolean(activeCall)}
+                        className="p-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 disabled:opacity-50"
+                      >
+                        <ArrowUpRight size={18} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* SELECT TEAM MEMBERS TO INVITE */}
+
+              {inviteMeetingId === meeting.id && (
+                <div className="p-4 rounded-xl bg-[#0b0814] border border-violet-500/20 space-y-4">
+                  <div>
+                    <h4 className="font-semibold">
+                      Invite Accepted Team Members
+                    </h4>
+                    <p className="text-xs text-gray-400 mt-1">
+                      Select teammates who have already accepted your team invitation.
+                    </p>
+                  </div>
+
+                  {teamMembers.length === 0 ? (
+                    <p className="text-sm text-gray-400">
+                      No accepted team members are available to invite yet.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {teamMembers.map((member) => (
+                        <label
+                          key={member.id}
+                          className="flex items-center gap-3 p-3 rounded-lg bg-white/5 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedMembers.includes(member.id)}
+                            onChange={(e) => {
+                              setSelectedMembers((current) =>
+                                e.target.checked
+                                  ? [...current, member.id]
+                                  : current.filter(
+                                      (id) => id !== member.id
+                                    )
+                              )
+                            }}
+                            className="accent-violet-500"
+                          />
+
+                          <span className="min-w-0">
+                            <span className="block text-sm">
+                              {member.name}
+                            </span>
+                            <span className="block text-xs text-gray-400 break-all">
+                              {member.email}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={sendInvitations}
+                    disabled={
+                      sendingInvitations ||
+                      selectedMembers.length === 0
+                    }
+                    className="px-5 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-sm"
+                  >
+                    {sendingInvitations
+                      ? 'Sending...'
+                      : `Send Invitations (${selectedMembers.length})`}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+
+        {!loadingMeetings && filteredMeetings.length === 0 && (
+          <p className="text-center text-gray-400 py-10">
+            {search
+              ? 'No meetings match your search.'
+              : 'No scheduled meetings yet. Click Schedule Meeting to create your first meeting.'}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export default Meetings
