@@ -441,8 +441,19 @@ function Messages() {
               key={chat.id}
               onClick={() => {
                 setActiveChat(chat.id)
+                activeChatRef.current = chat.id
+
+                setChats((currentChats) =>
+                  currentChats.map((item) =>
+                    item.id === chat.id
+                      ? { ...item, unreadCount: 0 }
+                      : item
+                  )
+                )
+
                 setError('')
-              }}
+              }}      
+
               className={`w-full text-left p-3 rounded-xl flex gap-3 transition ${
                 activeChat === chat.id
                   ? 'bg-violet-600/20 border border-violet-500/30'
@@ -465,9 +476,17 @@ function Messages() {
 
               <div className="flex-1 min-w-0">
                 <div className="flex justify-between gap-2">
-                  <span className="font-medium text-sm truncate">
-                    {chat.name}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-medium text-sm truncate">
+                      {chat.name}
+                    </span>
+
+                    {chat.unreadCount > 0 && (
+                      <span className="min-w-5 h-5 px-1 rounded-full bg-violet-600 text-white text-[10px] font-bold flex items-center justify-center">
+                        {chat.unreadCount}
+                      </span>
+                    )}
+                  </div>
 
                   <span className="text-[10px] text-gray-500 shrink-0">
                     {chat.time}
