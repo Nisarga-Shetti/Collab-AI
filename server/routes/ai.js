@@ -1,13 +1,8 @@
 
 const express = require('express');
 const router = express.Router();
-const OpenAI = require('openai');
+const { GoogleGenAI } = require('@google/genai');
 const { getAuth } = require('@clerk/express');
-
-// OpenAI client
-const openai = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY
-});
 
 // Require signed-in Clerk user
 router.use((req, res, next) => {
@@ -23,15 +18,15 @@ router.use((req, res, next) => {
     next();
 });
 
-// AI chat endpoint
+// Gemini chat endpoint
 router.post('/chat', async (req, res) => {
     try {
         const { message, history = [] } = req.body;
 
-        if (!process.env.OPENAI_API_KEY) {
+        if (!process.env.GEMINI_API_KEY) {
             return res.status(503).json({
                 success: false,
-                message: 'OpenAI API key is not configured.'
+                message: 'Gemini API key is not configured.'
             });
         }
 
@@ -58,14 +53,20 @@ router.post('/chat', async (req, res) => {
                 )
                 .slice(-10)
                 .map(item => ({
-                    role: item.role,
-                    content: item.content.slice(0, 5000)
+                    role: item.role === 'assistant' ? 'model' : 'user',
+                    parts: [{ text: item.content.slice(0, 5000) }]
                 }))
             : [];
 
-        const response = await openai.responses.create({
-            model: process.env.OPENAI_MODEL || 'gpt-5.5',
-            instructions: `
+        const ai = new GoogleGenAI({
+            apiKey: process.env.GEMINI_API_KEY
+        });
+
+        const chat = ai.chats.create({
+            model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+            history: safeHistory,
+            config: {
+                systemInstruction: `
 You are CollabAI Assistant, an AI assistant inside a team collaboration platform.
 
 Help users with:
@@ -79,24 +80,21 @@ Help users with:
 Be professional, friendly, clear, and practical.
 Use headings and bullet points when helpful.
 Never claim to have accessed project or team data unless it was provided.
-`,
-            input: [
-                ...safeHistory,
-                {
-                    role: 'user',
-                    content: message.trim()
-                }
-            ],
-            max_output_tokens: 1200
+`
+            }
+        });
+
+        const response = await chat.sendMessage({
+            message: message.trim()
         });
 
         return res.json({
             success: true,
-            reply: response.output_text
+            reply: response.text
         });
 
     } catch (error) {
-        console.error('AI Assistant error:', error.message);
+        console.error('Gemini Assistant error:', error.message);
 
         return res.status(500).json({
             success: false,

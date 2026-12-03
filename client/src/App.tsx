@@ -1,5 +1,4 @@
-import TeamDashboard from './pages/TeamDashboard'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
 import {
   LayoutDashboard,
@@ -22,14 +21,15 @@ import {
   ArrowRight
 } from 'lucide-react'
 
-import Messages from './pages/Messages'
-import Projects from './pages/Projects'
-import Meetings from './pages/Meetings'
-import AIAssistant from './pages/AIAssistant'
-import SettingsPage from './pages/Settings'
-import Tasks from './pages/Tasks'
-import Activity from './pages/Activity'
-import TeamMembers from './pages/TeamMembers'
+const TeamDashboard = lazy(() => import('./pages/TeamDashboard'))
+const Messages = lazy(() => import('./pages/Messages'))
+const Projects = lazy(() => import('./pages/Projects'))
+const Meetings = lazy(() => import('./pages/Meetings'))
+const AIAssistant = lazy(() => import('./pages/AIAssistant'))
+const SettingsPage = lazy(() => import('./pages/Settings'))
+const Tasks = lazy(() => import('./pages/Tasks'))
+const Activity = lazy(() => import('./pages/Activity'))
+const TeamMembers = lazy(() => import('./pages/TeamMembers'))
 
 const menuItems = [
   { name: 'Overview', icon: LayoutDashboard },
@@ -1052,7 +1052,15 @@ function App() {
         {/* Page Content */}
 
         <section className="p-5 lg:p-8">
-          {renderPage()}
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center min-h-64 text-violet-400">
+                Loading page...
+              </div>
+            }
+          >
+            {renderPage()}
+          </Suspense>
         </section>
 
       </main>

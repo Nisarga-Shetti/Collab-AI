@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useAuth } from '@clerk/react'
 import {
   Bot,
   Send,
@@ -16,7 +17,11 @@ type ChatMessage = {
   content: string
 }
 
+const API = 'http://127.0.0.1:5000/api'
+
 function AIAssistant() {
+  const { getToken } = useAuth()
+
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 1,
@@ -27,6 +32,7 @@ function AIAssistant() {
   ])
 
   const [input, setInput] = useState('')
+  const [loading, setLoading] = useState(false)
 
   const suggestions = [
     {
@@ -46,10 +52,10 @@ function AIAssistant() {
     },
   ]
 
-  const sendMessage = (text?: string) => {
+  const sendMessage = async (text?: string) => {
     const messageText = (text ?? input).trim()
 
-    if (!messageText) return
+    if (!messageText || loading) return
 
     const userMessage: ChatMessage = {
       id: Date.now(),
@@ -57,20 +63,68 @@ function AIAssistant() {
       content: messageText,
     }
 
-    const assistantMessage: ChatMessage = {
-      id: Date.now() + 1,
-      role: 'assistant',
-      content:
-        "Thanks for your question! I'm currently running in demo mode. Once we connect the AI backend, I'll be able to generate real AI-powered answers and project suggestions.",
-    }
+    const history = messages
+      .filter((message) => message.id !== 1)
+      .map((message) => ({
+        role: message.role,
+        content: message.content,
+      }))
 
-    setMessages((previous) => [
-      ...previous,
-      userMessage,
-      assistantMessage,
-    ])
-
+    setMessages((previous) => [...previous, userMessage])
     setInput('')
+    setLoading(true)
+
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in again to use the AI Assistant.')
+      }
+
+      const response = await fetch(`${API}/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          message: messageText,
+          history,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'Unable to get an AI response.'
+        )
+      }
+
+      const assistantMessage: ChatMessage = {
+        id: Date.now() + 1,
+        role: 'assistant',
+        content: data.reply || 'I could not generate a response.',
+      }
+
+      setMessages((previous) => [...previous, assistantMessage])
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : 'Something went wrong. Please try again.'
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: Date.now() + 2,
+          role: 'assistant',
+          content: `Sorry, ${errorMessage}`,
+        },
+      ])
+    } finally {
+      setLoading(false)
+    }
   }
 
   const clearChat = () => {
@@ -82,6 +136,7 @@ function AIAssistant() {
           "Hello! I'm your CollabAI assistant. How can I help you today?",
       },
     ])
+    setInput('')
   }
 
   return (
@@ -114,7 +169,9 @@ function AIAssistant() {
 
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-xl font-bold">CollabAI Intelligence</h3>
+              <h3 className="text-xl font-bold">
+                CollabAI Intelligence
+              </h3>
               <Sparkles size={17} className="text-purple-300" />
             </div>
             <p className="text-sm text-gray-400 mt-1">
@@ -126,7 +183,9 @@ function AIAssistant() {
 
       {/* Suggestions */}
       <div>
-        <h3 className="font-semibold mb-4">What can I help you with?</h3>
+        <h3 className="font-semibold mb-4">
+          What can I help you with?
+        </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {suggestions.map((suggestion) => {
@@ -136,7 +195,8 @@ function AIAssistant() {
               <button
                 key={suggestion.title}
                 onClick={() => sendMessage(suggestion.title)}
-                className="text-left p-5 rounded-2xl bg-[#171126] border border-purple-900/30 hover:border-purple-500/50 transition"
+                disabled={loading}
+                className="text-left p-5 rounded-2xl bg-[#171126] border border-purple-900/30 hover:border-purple-500/50 transition disabled:opacity-50"
               >
                 <div className="w-10 h-10 rounded-xl bg-purple-600/20 flex items-center justify-center mb-4">
                   <Icon size={20} className="text-purple-300" />
@@ -165,8 +225,8 @@ function AIAssistant() {
 
           <div>
             <h3 className="font-semibold">AI Chat</h3>
-            <p className="text-xs text-gray-400">
-              Demo assistant
+            <p className="text-xs text-green-400">
+              AI assistant connected
             </p>
           </div>
         </div>
@@ -188,7 +248,7 @@ function AIAssistant() {
               )}
 
               <div
-                className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-6 ${
+                className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap break-words ${
                   message.role === 'user'
                     ? 'bg-purple-600 text-white'
                     : 'bg-[#241b35] text-gray-200'
@@ -204,6 +264,18 @@ function AIAssistant() {
               )}
             </div>
           ))}
+
+          {loading && (
+            <div className="flex gap-3 items-center">
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-purple-600/20 flex items-center justify-center">
+                <Bot size={19} className="text-purple-300" />
+              </div>
+
+              <div className="rounded-2xl px-4 py-3 bg-[#241b35] text-sm text-gray-400">
+                AI is thinking...
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Message Input */}
@@ -219,12 +291,13 @@ function AIAssistant() {
               value={input}
               onChange={(event) => setInput(event.target.value)}
               placeholder="Ask your AI assistant anything..."
-              className="flex-1 min-w-0 bg-transparent outline-none px-3 py-2 text-sm text-white placeholder:text-gray-500"
+              disabled={loading}
+              className="flex-1 min-w-0 bg-transparent outline-none px-3 py-2 text-sm text-white placeholder:text-gray-500 disabled:opacity-50"
             />
 
             <button
               type="submit"
-              disabled={!input.trim()}
+              disabled={!input.trim() || loading}
               className="w-11 h-11 shrink-0 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition"
             >
               <Send size={19} />
@@ -232,7 +305,7 @@ function AIAssistant() {
           </form>
 
           <p className="text-xs text-gray-500 text-center mt-3">
-            CollabAI demo mode · AI backend connection coming later
+            Powered by OpenAI · CollabAI Assistant
           </p>
         </div>
       </div>

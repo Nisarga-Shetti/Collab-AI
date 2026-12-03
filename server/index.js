@@ -49,6 +49,7 @@ const analyticsRoute = require('./routes/analytics');
 const videoRoute = require('./routes/video');
 const chatRoute = require('./routes/chat');
 const meetingsRoute = require('./routes/meetings');
+const aiRoute = require('./routes/ai');
 
 // Home route
 app.get('/', (req, res) => {
@@ -86,7 +87,6 @@ app.get('/api/health', (req, res) => {
 
 // Projects API - support both URLs
 app.use('/api/projects', projectsRoute);
-app.use('/api/project', projectsRoute);
 
 // Tasks API
 app.use('/api/tasks', tasksRoute);
@@ -111,6 +111,9 @@ app.use('/api/chat', chatRoute);
 
 //Meetings Route API
 app.use('/api/meetings', meetingsRoute);
+
+//AIRoute Route API
+app.use('/api/ai', aiRoute);
 
 // Direct task test route
 app.get('/api/tasks/test-direct', (req, res) => {

@@ -1,13 +1,8 @@
-import { useEffect, useState } from 'react'
+
+import { useEffect, useState, lazy, Suspense } from 'react'
+import type { FormEvent } from 'react'
+import type { StreamVideoClient } from '@stream-io/video-react-sdk'
 import { useAuth } from '@clerk/react'
-import {
-  StreamVideo,
-  StreamCall,
-  StreamVideoClient,
-  StreamTheme,
-  SpeakerLayout,
-  CallControls,
-} from '@stream-io/video-react-sdk'
 
 import {
   Video,
@@ -24,6 +19,36 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react'
+
+const StreamVideo = lazy(() =>
+  import('@stream-io/video-react-sdk').then((m) => ({
+    default: m.StreamVideo,
+  }))
+)
+
+const StreamCall = lazy(() =>
+  import('@stream-io/video-react-sdk').then((m) => ({
+    default: m.StreamCall,
+  }))
+)
+
+const StreamTheme = lazy(() =>
+  import('@stream-io/video-react-sdk').then((m) => ({
+    default: m.StreamTheme,
+  }))
+)
+
+const SpeakerLayout = lazy(() =>
+  import('@stream-io/video-react-sdk').then((m) => ({
+    default: m.SpeakerLayout,
+  }))
+)
+
+const CallControls = lazy(() =>
+  import('@stream-io/video-react-sdk').then((m) => ({
+    default: m.CallControls,
+  }))
+)
 
 const API = 'http://127.0.0.1:5000/api'
 
@@ -437,6 +462,8 @@ function Meetings() {
         )
       }
 
+      const { StreamVideoClient } = await import('@stream-io/video-react-sdk')
+
       const client = new StreamVideoClient({
         apiKey: data.apiKey,
         user: {
@@ -524,7 +551,7 @@ function Meetings() {
   // CREATE OR UPDATE MEETING
   // ==========================================
 
-  const saveMeeting = async (e: React.FormEvent<HTMLFormElement>) => {
+  const saveMeeting = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault()
 
     if (!title.trim() || !date || !time || !participants) {
@@ -581,7 +608,10 @@ function Meetings() {
   // UPDATE MEETING STATUS
   // ==========================================
 
-  const updateMeetingStatus = async (meetingId: number, status: 'Scheduled' | 'Live' | 'Completed' | 'Cancelled') => {
+  const updateMeetingStatus = async (
+    meetingId: number,
+    status: 'Scheduled' | 'Live' | 'Completed' | 'Cancelled'
+  ) => {
     try {
       setMeetingError('')
       const token = await getToken()
@@ -595,6 +625,7 @@ function Meetings() {
         },
         body: JSON.stringify({ status }),
       })
+
       const data = await response.json()
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Could not update meeting status.')
@@ -624,6 +655,7 @@ function Meetings() {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       })
+
       const data = await response.json()
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Could not delete meeting.')
@@ -633,7 +665,9 @@ function Meetings() {
         setInviteMeetingId(null)
         setSelectedMembers([])
       }
+
       if (editingMeetingId === meeting.id) resetMeetingForm()
+
       await loadMeetings()
       setInvitationMessage('Meeting deleted successfully.')
     } catch (error) {
@@ -799,16 +833,24 @@ function Meetings() {
           </div>
 
           <div className="p-3 sm:p-5">
-            <StreamVideo client={videoClient}>
-              <StreamCall call={activeCall}>
-                <StreamTheme>
-                  <div className="min-h-[350px]">
-                    <SpeakerLayout />
-                  </div>
-                  <CallControls />
-                </StreamTheme>
-              </StreamCall>
-            </StreamVideo>
+            <Suspense
+              fallback={
+                <div className="min-h-[350px] flex items-center justify-center text-violet-400">
+                  Loading video call...
+                </div>
+              }
+            >
+              <StreamVideo client={videoClient}>
+                <StreamCall call={activeCall}>
+                  <StreamTheme>
+                    <div className="min-h-[350px]">
+                      <SpeakerLayout />
+                    </div>
+                    <CallControls />
+                  </StreamTheme>
+                </StreamCall>
+              </StreamVideo>
+            </Suspense>
           </div>
         </div>
       )}
@@ -1076,7 +1118,11 @@ function Meetings() {
                 disabled={savingMeeting}
                 className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
               >
-                {savingMeeting ? 'Saving...' : editingMeetingId !== null ? 'Save Changes' : 'Create Meeting'}
+                {savingMeeting
+                  ? 'Saving...'
+                  : editingMeetingId !== null
+                    ? 'Save Changes'
+                    : 'Create Meeting'}
               </button>
 
               <button
@@ -1215,7 +1261,12 @@ function Meetings() {
                     <select
                       aria-label={`Change status for ${meeting.title}`}
                       value={meeting.status === 'Upcoming' ? 'Scheduled' : meeting.status}
-                      onChange={(e) => updateMeetingStatus(meeting.id, e.target.value as 'Scheduled' | 'Live' | 'Completed' | 'Cancelled')}
+                      onChange={(e) =>
+                        updateMeetingStatus(
+                          meeting.id,
+                          e.target.value as 'Scheduled' | 'Live' | 'Completed' | 'Cancelled'
+                        )
+                      }
                       className="px-2 py-2 rounded-lg bg-[#0b0814] border border-white/10 text-xs text-gray-200 outline-none focus:border-violet-500"
                     >
                       <option value="Scheduled">Scheduled</option>
