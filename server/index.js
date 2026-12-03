@@ -1,37 +1,37 @@
-require('dotenv').config();
 
-console.log('Publishable key length:', process.env.CLERK_PUBLISHABLE_KEY?.length);
-console.log('Publishable key prefix:', process.env.CLERK_PUBLISHABLE_KEY?.substring(0, 7));
-console.log('Secret key exists:', !!process.env.CLERK_SECRET_KEY);
+require('dotenv').config();
 
 const express = require('express');
 const { clerkMiddleware, getAuth } = require('@clerk/express');
 const cors = require('cors');
 
 const app = express();
-const PORT = 5000;
+const PORT = process.env.PORT || 5000;
 
-console.log('Clerk publishable key loaded:', !!process.env.CLERK_PUBLISHABLE_KEY);
-console.log('Clerk secret key loaded:', !!process.env.CLERK_SECRET_KEY);
+// CORS configuration
+const allowedOrigins = (
+    process.env.CLIENT_URL || 'http://localhost:5173'
+)
+    .split(',')
+    .map(origin => origin.trim());
 
-const clerkKey = process.env.CLERK_PUBLISHABLE_KEY;
+app.use(cors({
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
 
-// Clerk key availability check
-app.use((req, res, next) => {
-    console.log('Clerk key available at request:', !!clerkKey);
-    console.log('Clerk key length at request:', clerkKey?.length);
-    next();
-});
-
-// Common middleware
-app.use(cors());
-
-// Clerk authentication middleware
-app.use(clerkMiddleware({
-    publishableKey: clerkKey
+        return callback(new Error('Origin not allowed by CORS'));
+    }
 }));
 
+// Common middleware
 app.use(express.json());
+
+// Clerk authentication
+app.use(clerkMiddleware({
+    publishableKey: process.env.CLERK_PUBLISHABLE_KEY
+}));
 
 // API request logging
 app.use((req, res, next) => {
@@ -59,7 +59,7 @@ app.get('/', (req, res) => {
     });
 });
 
-// Protected route - requires Clerk login
+// Protected route
 app.get('/api/protected', (req, res) => {
     const { userId } = getAuth(req);
 
@@ -73,7 +73,7 @@ app.get('/api/protected', (req, res) => {
     res.json({
         success: true,
         message: 'Clerk authentication successful!',
-        userId: userId
+        userId
     });
 });
 
@@ -85,45 +85,19 @@ app.get('/api/health', (req, res) => {
     });
 });
 
-// Projects API - support both URLs
+// Register API routes
 app.use('/api/projects', projectsRoute);
-
-// Tasks API
 app.use('/api/tasks', tasksRoute);
-
-// Activity Feed API
 app.use('/api/activity', activityRoute);
-
-// Notifications API
 app.use('/api/notifications', notificationsRoute);
-
-// Team Route API
 app.use('/api/team', teamRoute);
-
-//Analytics Route API
 app.use('/api/analytics', analyticsRoute);
-
-//Video Route API
 app.use('/api/video', videoRoute);
-
-//Chat Route API
 app.use('/api/chat', chatRoute);
-
-//Meetings Route API
 app.use('/api/meetings', meetingsRoute);
-
-//AIRoute Route API
 app.use('/api/ai', aiRoute);
 
-// Direct task test route
-app.get('/api/tasks/test-direct', (req, res) => {
-    res.json({
-        success: true,
-        message: 'Direct test route is working!'
-    });
-});
-
 // Start server
-app.listen(PORT, () => {
-    console.log(`CollabAI server running at http://127.0.0.1:${PORT}`);
+app.listen(PORT, '0.0.0.0', () => {
+    console.log(`CollabAI server running on port ${PORT}`);
 });
