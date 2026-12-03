@@ -19,3 +19,5 @@ Thumbs.db
 *.sqlite
 *.db
 *.bak
+
+server/certs/
