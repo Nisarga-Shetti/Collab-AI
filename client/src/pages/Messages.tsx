@@ -1,3 +1,4 @@
+import EmojiPicker from 'emoji-picker-react'
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
 import { StreamChat, type Channel } from 'stream-chat'
@@ -13,6 +14,7 @@ import {
   Plus,
   PhoneOff,
   Loader2,
+  Trash2,
 } from 'lucide-react'
 
 const StreamCall = lazy(() =>
@@ -68,6 +70,7 @@ type Chat = {
   color: string
   image?: string
   online: boolean
+  lastSeen: string
   preview: string
   time: string
   messages: ChatMessage[]
@@ -84,6 +87,7 @@ const avatarColors = [
   'bg-orange-600',
 ]
 
+// Format message timestamps
 function formatTime(value?: Date | string | number) {
   if (!value) return ''
 
@@ -95,6 +99,63 @@ function formatTime(value?: Date | string | number) {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+// Format last-seen timestamps
+
+function formatLastSeen(value?: Date | string | number) {
+  if (value === undefined || value === null || value === '') {
+    return 'Last seen unavailable'
+  }
+
+  let date: Date
+
+  if (value instanceof Date) {
+    date = value
+  } else {
+    const numericValue = Number(value)
+
+    if (Number.isFinite(numericValue)) {
+      // Convert nanoseconds or seconds to milliseconds
+      const milliseconds =
+        numericValue > 100000000000000
+          ? numericValue / 1000000
+          : numericValue < 100000000000
+            ? numericValue * 1000
+            : numericValue
+
+      date = new Date(milliseconds)
+    } else {
+      date = new Date(value)
+    }
+  }
+
+  if (Number.isNaN(date.getTime())) {
+    return 'Last seen unavailable'
+  }
+
+  const now = new Date()
+
+  const time = date.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+
+  if (date.toDateString() === now.toDateString()) {
+    return `Last seen today at ${time}`
+  }
+
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+
+  if (date.toDateString() === yesterday.toDateString()) {
+    return `Last seen yesterday at ${time}`
+  }
+
+  return `Last seen ${date.toLocaleDateString([], {
+    day: 'numeric',
+    month: 'short',
+  })} at ${time}`
 }
 
 function getInitials(name: string) {
@@ -156,6 +217,7 @@ function Messages() {
 
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [uploadingFiles, setUploadingFiles] = useState(false)
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
 
   const clientRef = useRef<StreamChat | null>(null)
   const channelsRef = useRef<Map<string, Channel>>(new Map())
@@ -267,10 +329,33 @@ function Messages() {
               }
             )
 
-            await channel.watch()
+            // Watch channel with presence enabled
+            await channel.watch({ presence: true })
 
             if (cancelled) return
 
+            // Listen for online/offline changes
+            channel.on('user.presence.changed', (event) => {
+              console.log('PRESENCE EVENT:', event.user)
+              
+              if (!event.user || event.user.id !== contact.id) return
+
+              setChats((currentChats) =>
+                currentChats.map((chat) =>
+                  chat.id === contact.id
+                    ? {
+                        ...chat,
+                        online: Boolean(event.user?.online),
+                        lastSeen: event.user?.online
+                          ? ''
+                          : formatLastSeen(event.user?.last_active),
+                      }
+                    : chat
+                )
+              )
+            })
+
+            // Listen for incoming messages
             channel.on('message.new', (event) => {
               const incoming = event.message
 
@@ -325,6 +410,26 @@ function Messages() {
 
             channelsRef.current.set(contact.id, channel)
 
+            // Read initial presence from channel members
+            const contactMember = Object.values(
+              channel.state.members
+            ).find((member) => member.user?.id === contact.id)
+
+            const contactOnline = Boolean(
+              contactMember?.user?.online
+            )
+
+            const contactLastSeen = contactOnline
+              ? ''
+              : formatLastSeen(contactMember?.user?.last_active)
+
+              console.log('PRESENCE CHECK:', {
+              contact: contact.name,
+              online: contactMember?.user?.online,
+              last_active: contactMember?.user?.last_active,
+              user: contactMember?.user,
+            })
+
             const messages = mapMessages(
               channel.messagePaginator.items ?? [],
               userId
@@ -338,7 +443,8 @@ function Messages() {
               initials: getInitials(contact.name || 'Team Member'),
               color: avatarColors[index % avatarColors.length],
               image: contact.image,
-              online: false,
+              online: contactOnline,
+              lastSeen: contactLastSeen,
               preview:
                 latestMessage?.text ||
                 (latestMessage?.attachments.length
@@ -404,29 +510,29 @@ function Messages() {
   }, [selectedChat?.messages.length, activeChat])
 
   // Send a text message
-const sendMessage = async () => {
-  const trimmed = message.trim()
+  const sendMessage = async () => {
+    const trimmed = message.trim()
 
-  if (!trimmed || !activeChat || sending) return
+    if (!trimmed || !activeChat || sending) return
 
-  const channel = channelsRef.current.get(activeChat)
+    const channel = channelsRef.current.get(activeChat)
 
-  if (!channel) {
-    setError('Conversation is not connected. Please refresh the page.')
-    return
-  }
+    if (!channel) {
+      setError('Conversation is not connected. Please refresh the page.')
+      return
+    }
 
-  try {
-    setSending(true)
-    setError('')
+    try {
+      setSending(true)
+      setError('')
 
-    const response = await channel.sendMessage({
-      message: {
-        text: trimmed,
-      },
-    })
+      const response = await channel.sendMessage({
+        message: {
+          text: trimmed,
+        },
+      })
 
-    const sentMessage = response.message
+      const sentMessage = response.message
 
       const newMessage: ChatMessage = {
         id: sentMessage.id || String(Date.now()),
@@ -455,6 +561,7 @@ const sendMessage = async () => {
       )
 
       setMessage('')
+      setShowEmojiPicker(false)
     } catch (err) {
       console.error('SEND MESSAGE ERROR:', err)
       setError('Message could not be sent. Please try again.')
@@ -499,20 +606,25 @@ const sendMessage = async () => {
         }
 
         if (file.type.startsWith('image/')) {
-          const result = await channel.uploadImage({
-            file,
-          })
+          const result = await channel.uploadImage({ file })
+
+          if (!result.file) {
+            throw new Error(`Could not upload image: ${file.name}`)
+          }
 
           attachments.push({
             type: 'image',
             asset_url: result.file,
             thumb_url: result.file,
+            title: file.name,
             custom: {},
           })
         } else {
-          const result = await channel.uploadFile({
-            file,
-          })
+          const result = await channel.uploadFile({ file })
+
+          if (!result.file) {
+            throw new Error(`Could not upload file: ${file.name}`)
+          }
 
           attachments.push({
             type: 'file',
@@ -569,6 +681,7 @@ const sendMessage = async () => {
 
       setPendingFiles([])
       setMessage('')
+      setShowEmojiPicker(false)
     } catch (err) {
       console.error('ATTACHMENT ERROR:', err)
 
@@ -582,6 +695,52 @@ const sendMessage = async () => {
     }
   }
 
+  // Delete your own message
+  const deleteMessage = async (
+    messageId: string,
+    messageUserId: string
+  ) => {
+    if (!userId || messageUserId !== userId) {
+      setError('You can only delete your own messages.')
+      return
+    }
+
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this message?'
+    )
+
+    if (!confirmed) return
+
+    const channel = channelsRef.current.get(activeChat)
+
+    if (!channel) {
+      setError('Conversation is not connected.')
+      return
+    }
+
+    try {
+      setError('')
+
+      await channel.deleteMessage(messageId)
+
+      setChats((currentChats) =>
+        currentChats.map((chat) =>
+          chat.id === activeChat
+            ? {
+                ...chat,
+                messages: chat.messages.filter(
+                  (msg) => msg.id !== messageId
+                ),
+              }
+            : chat
+        )
+      )
+    } catch (err) {
+      console.error('DELETE MESSAGE ERROR:', err)
+      setError('Could not delete message. Please try again.')
+    }
+  }
+  
   // Start a direct voice or video call
   const startCall = async (mode: CallMode) => {
     if (!selectedChat || calling || loadingVideo || activeCall) return
@@ -675,6 +834,7 @@ const sendMessage = async () => {
                 onClick={async () => {
                   setActiveChat(chat.id)
                   activeChatRef.current = chat.id
+                  setShowEmojiPicker(false)
 
                   const channel = channelsRef.current.get(chat.id)
 
@@ -698,6 +858,7 @@ const sendMessage = async () => {
                     : 'hover:bg-white/5 border border-transparent'
                 }`}
               >
+                {/* Avatar and online indicator */}
                 <div className="relative shrink-0">
                   {chat.image ? (
                     <img
@@ -709,6 +870,10 @@ const sendMessage = async () => {
                     <div className={`w-11 h-11 rounded-full ${chat.color} flex items-center justify-center font-semibold`}>
                       {chat.initials}
                     </div>
+                  )}
+
+                  {chat.online && (
+                    <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#100c1d]" />
                   )}
                 </div>
 
@@ -755,25 +920,37 @@ const sendMessage = async () => {
             <>
               <header className="h-[76px] px-5 border-b border-white/10 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-3">
-                  {selectedChat.image ? (
-                    <img
-                      src={selectedChat.image}
-                      alt={selectedChat.name}
-                      className="w-10 h-10 rounded-full object-cover"
-                    />
-                  ) : (
-                    <div className={`w-10 h-10 rounded-full ${selectedChat.color} flex items-center justify-center text-sm font-semibold`}>
-                      {selectedChat.initials}
-                    </div>
-                  )}
+                  <div className="relative shrink-0">
+                    {selectedChat.image ? (
+                      <img
+                        src={selectedChat.image}
+                        alt={selectedChat.name}
+                        className="w-10 h-10 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className={`w-10 h-10 rounded-full ${selectedChat.color} flex items-center justify-center text-sm font-semibold`}>
+                        {selectedChat.initials}
+                      </div>
+                    )}
+
+                    {selectedChat.online && (
+                      <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#100c1d]" />
+                    )}
+                  </div>
 
                   <div>
                     <h3 className="font-semibold text-sm">
                       {selectedChat.name}
                     </h3>
 
-                    <p className="text-xs text-gray-400">
-                      Team member
+                    <p className={`text-xs ${
+                      selectedChat.online
+                        ? 'text-emerald-400'
+                        : 'text-gray-400'
+                    }`}>
+                      {selectedChat.online
+                        ? '● Online'
+                        : selectedChat.lastSeen || 'Offline'}
                     </p>
                   </div>
                 </div>
@@ -907,7 +1084,23 @@ const sendMessage = async () => {
               )}
 
               {/* Message composer */}
-              <div className="p-4 border-t border-white/10">
+              <div className="p-4 border-t border-white/10 relative">
+
+                {/* Emoji picker */}
+                {showEmojiPicker && (
+                  <div className="absolute bottom-20 right-14 z-50 shadow-2xl">
+                    <EmojiPicker
+                      onEmojiClick={(emojiData) => {
+                        setMessage((current) => current + emojiData.emoji)
+                        setShowEmojiPicker(false)
+                      }}
+                      width={320}
+                      height={400}
+                      searchPlaceHolder="Search emoji..."
+                      previewConfig={{ showPreview: false }}
+                    />
+                  </div>
+                )}
 
                 {/* Pending attachment previews */}
                 {pendingFiles.length > 0 && (
@@ -989,10 +1182,17 @@ const sendMessage = async () => {
                     className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-gray-500"
                   />
 
-                  {/* Emoji button - picker to be added separately */}
+                  {/* Emoji button */}
                   <button
-                    className="p-2 text-gray-400 hover:text-violet-300"
-                    title="Emoji"
+                    onClick={() =>
+                      setShowEmojiPicker((current) => !current)
+                    }
+                    className={`p-2 transition ${
+                      showEmojiPicker
+                        ? 'text-violet-400'
+                        : 'text-gray-400 hover:text-violet-300'
+                    }`}
+                    title="Choose emoji"
                     type="button"
                   >
                     <Smile size={19} />

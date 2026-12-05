@@ -13,6 +13,7 @@
     "@clerk/react": "^6.18.8",
     "@stream-io/video-react-sdk": "^1.46.4",
     "@tailwindcss/vite": "^4.3.5",
+    "emoji-picker-react": "^5.1.4",
     "lucide-react": "^1.72.0",
     "openai": "^7.68.0",
     "react": "^19.3.1",
