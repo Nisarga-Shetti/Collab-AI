@@ -60,6 +60,8 @@ type ChatMessage = {
   text: string
   time: string
   own: boolean
+  seen: boolean
+  createdAt?: Date | string
   attachments: ChatAttachment[]
 }
 
@@ -176,6 +178,8 @@ function mapMessages(
     text: msg.text || '',
     time: formatTime(msg.created_at),
     own: msg.user?.id === currentUserId,
+    seen: false,
+    createdAt: msg.created_at,
     attachments: (msg.attachments || [])
       .map((attachment) => ({
         type:
@@ -371,6 +375,8 @@ function Messages() {
                 text: incoming.text || '',
                 time: formatTime(incoming.created_at),
                 own: incoming.user?.id === userId,
+                seen: false,
+                createdAt: incoming.created_at,
                 attachments: (incoming.attachments || [])
                   .map((item) => ({
                     type:
@@ -539,6 +545,8 @@ function Messages() {
         text: sentMessage.text || trimmed,
         time: formatTime(new Date()),
         own: true,
+        seen: false,
+        createdAt: sentMessage.created_at,
         attachments: [],
       }
 
@@ -649,6 +657,8 @@ function Messages() {
         text: sent.text || '',
         time: formatTime(new Date()),
         own: true,
+        seen: false,
+        createdAt: sent.created_at,
         attachments: (sent.attachments || [])
           .map((item) => ({
             type:
@@ -694,7 +704,7 @@ function Messages() {
       setUploadingFiles(false)
     }
   }
-
+  
   // Delete your own message
   const deleteMessage = async (
     messageId: string,
@@ -711,17 +721,17 @@ function Messages() {
 
     if (!confirmed) return
 
-    const channel = channelsRef.current.get(activeChat)
+    const client = clientRef.current
 
-    if (!channel) {
-      setError('Conversation is not connected.')
+    if (!client) {
+      setError('Chat client is not connected.')
       return
     }
 
     try {
       setError('')
 
-      await channel.deleteMessage(messageId)
+      await client.deleteMessage({ id: messageId })
 
       setChats((currentChats) =>
         currentChats.map((chat) =>
@@ -1003,7 +1013,7 @@ function Messages() {
                 {selectedChat.messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`flex ${
+                    className={`flex group ${
                       msg.own ? 'justify-end' : 'justify-start'
                     }`}
                   >
@@ -1055,9 +1065,24 @@ function Messages() {
                         </div>
                       ))}
 
-                      <span className="text-[10px] text-gray-500 mt-1 px-1">
-                        {msg.time}
-                      </span>
+                      <div className="flex items-center gap-2 mt-1 px-1">
+                        <span className="text-[10px] text-gray-500">
+                          {msg.time}
+                        </span>
+
+                        {msg.own && (
+                          <button
+                            onClick={() =>
+                              void deleteMessage(msg.id, userId || '')
+                            }
+                            className="text-gray-500 hover:text-red-400 transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                            title="Delete message"
+                            type="button"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 ))}
