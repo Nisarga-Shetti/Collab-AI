@@ -61,7 +61,7 @@ type ChatMessage = {
   time: string
   own: boolean
   seen: boolean
-  createdAt?: Date | string
+  createdAt?: Date | string | number
   attachments: ChatAttachment[]
 }
 
@@ -101,6 +101,32 @@ function formatTime(value?: Date | string | number) {
     hour: '2-digit',
     minute: '2-digit',
   })
+}
+
+function toTimestampMs(value?: Date | string | number) {
+  if (value === undefined || value === null || value === '') {
+    return NaN
+  }
+
+  if (value instanceof Date) {
+    return value.getTime()
+  }
+
+  const numericValue = Number(value)
+
+  if (Number.isFinite(numericValue)) {
+    if (numericValue > 100000000000000) {
+      return numericValue / 1000000
+    }
+
+    if (numericValue < 100000000000) {
+      return numericValue * 1000
+    }
+
+    return numericValue
+  }
+
+  return new Date(value).getTime()
 }
 
 // Format last-seen timestamps
@@ -353,6 +379,36 @@ function Messages() {
                         lastSeen: event.user?.online
                           ? ''
                           : formatLastSeen(event.user?.last_active),
+                      }
+                    : chat
+                )
+              )
+            })
+
+            // Listen for read receipts
+            channel.on('message.read', (event) => {
+              if (event.user?.id === userId) return
+
+              const lastReadAt = event.last_read
+
+              if (!lastReadAt) return
+
+              setChats((currentChats) =>
+                currentChats.map((chat) =>
+                  chat.id === contact.id
+                    ? {
+                        ...chat,
+                        messages: chat.messages.map((msg) => {
+                          if (!msg.own || !msg.createdAt) return msg
+
+                          const messageTime = new Date(msg.createdAt).getTime()
+                          const readTime = new Date(lastReadAt).getTime()
+
+                          return {
+                            ...msg,
+                            seen: messageTime <= readTime,
+                          }
+                        }),
                       }
                     : chat
                 )
@@ -1064,23 +1120,29 @@ function Messages() {
                           )}
                         </div>
                       ))}
-
+                      
                       <div className="flex items-center gap-2 mt-1 px-1">
                         <span className="text-[10px] text-gray-500">
                           {msg.time}
                         </span>
 
                         {msg.own && (
-                          <button
-                            onClick={() =>
-                              void deleteMessage(msg.id, userId || '')
-                            }
-                            className="text-gray-500 hover:text-red-400 transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-                            title="Delete message"
-                            type="button"
-                          >
-                            <Trash2 size={13} />
-                          </button>
+                          <>
+                            <span className={`text-[10px] ${
+                              msg.seen ? 'text-sky-400' : 'text-gray-500'
+                            }`}>
+                              {msg.seen ? 'Seen ✓✓' : 'Sent ✓'}
+                            </span>
+
+                            <button
+                              onClick={() => void deleteMessage(msg.id, userId || '')}
+                              className="text-gray-500 hover:text-red-400 transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                              title="Delete message"
+                              type="button"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
