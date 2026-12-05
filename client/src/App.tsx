@@ -1,5 +1,7 @@
+
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
+import { VideoCallProvider } from './context/VideoCallContext'
 import {
   LayoutDashboard,
   MessageSquare,
@@ -20,6 +22,15 @@ import {
   ListTodo,
   ArrowRight
 } from 'lucide-react'
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip
+} from 'recharts'
 
 const TeamDashboard = lazy(() => import('./pages/TeamDashboard'))
 const Messages = lazy(() => import('./pages/Messages'))
@@ -71,17 +82,29 @@ type Notification = {
   created_at: string
 }
 
+type CompletionTrend = {
+  completion_date: string
+  completed_tasks: number
+}
+
 function Overview({
   onNavigate
 }: {
   onNavigate: (page: string) => void
 }) {
   const { getToken } = useAuth()
+
   const [projects, setProjects] = useState<Project[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
+  // Analytics state
+  const [completionTrends, setCompletionTrends] =
+    useState<CompletionTrend[]>([])
+  const [trendsLoading, setTrendsLoading] = useState(true)
+
+  // Load dashboard projects and tasks
   useEffect(() => {
     let isMounted = true
 
@@ -122,7 +145,6 @@ function Overview({
           setTasks(taskData.tasks)
           setError('')
         }
-
       } catch (err) {
         if (isMounted) {
           setError(
@@ -139,6 +161,48 @@ function Overview({
     }
 
     fetchDashboardData()
+
+    return () => {
+      isMounted = false
+    }
+  }, [getToken])
+
+  // Load task completion analytics
+  useEffect(() => {
+    let isMounted = true
+
+    async function fetchCompletionTrends() {
+      try {
+        const token = await getToken()
+
+        const response = await fetch(
+          'http://127.0.0.1:5000/api/analytics/completion-trends',
+          {
+            headers: token
+              ? { Authorization: `Bearer ${token}` }
+              : {}
+          }
+        )
+
+        if (!response.ok) {
+          throw new Error('Failed to load completion trends')
+        }
+
+        const data = await response.json()
+
+        if (isMounted && Array.isArray(data.trends)) {
+          setCompletionTrends(data.trends)
+        }
+      } catch (error) {
+        console.error('Analytics loading error:', error)
+      } finally {
+        if (isMounted) {
+          setTrendsLoading(false)
+        }
+      }
+    }
+
+    fetchCompletionTrends()
 
     return () => {
       isMounted = false
@@ -201,23 +265,17 @@ function Overview({
     },
     {
       title: 'Completed Projects',
-      value: projects.filter(
-        project => project.status?.toLowerCase() === 'completed'
-      ).length,
+      value: completedProjects,
       icon: CheckCircle2
     },
     {
       title: 'In Progress Projects',
-      value: projects.filter(
-        project => project.status?.toLowerCase() === 'in progress'
-      ).length,
+      value: inProgressProjects,
       icon: Clock
     },
     {
       title: 'Planning Projects',
-      value: projects.filter(
-        project => project.status?.toLowerCase() === 'planning'
-      ).length,
+      value: planningProjects,
       icon: Users
     }
   ]
@@ -248,11 +306,24 @@ function Overview({
 
   const recentTasks = tasks.slice(0, 5)
 
+  // Prepare chart data
+  const chartData = completionTrends.map(item => {
+    const date = String(item.completion_date).slice(0, 10)
+    const [year, month, day] = date.split('-').map(Number)
+
+    return {
+      date: new Date(year, month - 1, day).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short'
+      }),
+      completed: Number(item.completed_tasks)
+    }
+  })
+
   return (
     <div className="space-y-6">
 
       {/* Welcome Section */}
-
       <div>
         <h2 className="text-2xl font-bold">
           Welcome to CollabAI 👋
@@ -264,7 +335,6 @@ function Overview({
       </div>
 
       {/* Error Message */}
-
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm">
           {error}
@@ -272,14 +342,12 @@ function Overview({
       )}
 
       {/* Project Overview */}
-
       <div>
         <h3 className="text-lg font-semibold mb-4">
           Project Overview
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-
           {projectStats.map(item => {
             const Icon = item.icon
 
@@ -288,7 +356,6 @@ function Overview({
                 key={item.title}
                 className="p-5 rounded-2xl bg-[#171225] border border-white/10"
               >
-
                 <div className="flex justify-between text-gray-400 gap-2">
                   <span>{item.title}</span>
 
@@ -301,29 +368,28 @@ function Overview({
                 <h3 className="text-3xl font-bold mt-4">
                   {loading ? '...' : item.value}
                 </h3>
-
               </div>
             )
           })}
-
         </div>
       </div>
 
       {/* Project Progress Overview */}
-
       <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-
         <h3 className="text-lg font-semibold mb-5">
           Project Progress Overview
         </h3>
 
         {loading ? (
-          <p className="text-gray-400">Loading project progress...</p>
+          <p className="text-gray-400">
+            Loading project progress...
+          </p>
         ) : totalProjects === 0 ? (
-          <p className="text-gray-400">No projects available yet.</p>
+          <p className="text-gray-400">
+            No projects available yet.
+          </p>
         ) : (
           <div className="space-y-5">
-
             {[
               {
                 title: 'Planning',
@@ -342,9 +408,10 @@ function Overview({
               }
             ].map(item => (
               <div key={item.title}>
-
                 <div className="flex justify-between mb-2 text-sm">
-                  <span className="text-gray-300">{item.title}</span>
+                  <span className="text-gray-300">
+                    {item.title}
+                  </span>
 
                   <span className="text-gray-400">
                     {item.count} ({getProjectPercentage(item.count)}%)
@@ -359,25 +426,19 @@ function Overview({
                     }}
                   />
                 </div>
-
               </div>
             ))}
-
           </div>
         )}
 
         <p className="text-sm text-gray-400 mt-5">
           Total: {loading ? '...' : totalProjects} projects
         </p>
-
       </div>
 
       {/* Task Overview */}
-
       <div>
-
         <div className="flex justify-between items-center mb-4">
-
           <h3 className="text-lg font-semibold">
             Task Overview
           </h3>
@@ -388,11 +449,9 @@ function Overview({
           >
             View All Tasks →
           </button>
-
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-
           {taskStats.map(item => {
             const Icon = item.icon
 
@@ -401,36 +460,27 @@ function Overview({
                 key={item.title}
                 className="p-5 rounded-2xl bg-[#171225] border border-white/10"
               >
-
                 <div className="flex justify-between text-gray-400 gap-2">
-
                   <span>{item.title}</span>
 
                   <Icon
                     size={20}
                     className="text-violet-400"
                   />
-
                 </div>
 
                 <h3 className="text-3xl font-bold mt-4">
                   {loading ? '...' : item.value}
                 </h3>
-
               </div>
             )
           })}
-
         </div>
-
       </div>
 
       {/* Task Completion Progress */}
-
       <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-
         <div className="flex justify-between items-center mb-4">
-
           <h3 className="text-lg font-semibold">
             Task Completion Progress
           </h3>
@@ -438,18 +488,15 @@ function Overview({
           <span className="text-violet-400 font-semibold">
             {loading ? '...' : `${completionPercentage}%`}
           </span>
-
         </div>
 
         <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
-
           <div
             className="h-full bg-violet-600 rounded-full transition-all duration-500"
             style={{
               width: `${completionPercentage}%`
             }}
           />
-
         </div>
 
         <p className="text-sm text-gray-400 mt-3">
@@ -457,15 +504,76 @@ function Overview({
             ? 'Loading progress...'
             : `${completedCount} of ${tasks.length} tasks completed`}
         </p>
+      </div>
 
+      {/* Task Completion Trends */}
+      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
+        <div className="mb-5">
+          <h3 className="text-lg font-semibold">
+            Task Completion Trends
+          </h3>
+
+          <p className="text-sm text-gray-400 mt-1">
+            Daily completed tasks over the last 30 days
+          </p>
+        </div>
+
+        {trendsLoading ? (
+          <p className="text-gray-400">
+            Loading analytics...
+          </p>
+        ) : chartData.length === 0 ? (
+          <p className="text-gray-400 py-10 text-center">
+            No completed task trends available yet.
+          </p>
+        ) : (
+          <div className="w-full h-72">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={chartData}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  stroke="#ffffff15"
+                />
+
+                <XAxis
+                  dataKey="date"
+                  stroke="#9ca3af"
+                  tick={{ fill: '#9ca3af', fontSize: 12 }}
+                />
+
+                <YAxis
+                  allowDecimals={false}
+                  stroke="#9ca3af"
+                  tick={{ fill: '#9ca3af', fontSize: 12 }}
+                />
+
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: '#171225',
+                    border: '1px solid #7c3aed',
+                    borderRadius: '12px',
+                    color: '#ffffff'
+                  }}
+                />
+
+                <Line
+                  type="monotone"
+                  dataKey="completed"
+                  name="Completed Tasks"
+                  stroke="#a78bfa"
+                  strokeWidth={3}
+                  dot={{ fill: '#a78bfa', r: 4 }}
+                  activeDot={{ r: 7 }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
 
       {/* Recent Tasks */}
-
       <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-
         <div className="flex justify-between items-center mb-5">
-
           <h3 className="text-lg font-semibold">
             Recent Tasks
           </h3>
@@ -476,34 +584,24 @@ function Overview({
           >
             View All →
           </button>
-
         </div>
 
         {loading ? (
-
           <p className="text-gray-400">
             Loading tasks...
           </p>
-
         ) : recentTasks.length === 0 ? (
-
           <p className="text-gray-400">
             No tasks available. Create your first task.
           </p>
-
         ) : (
-
           <div className="space-y-3">
-
             {recentTasks.map(task => (
-
               <div
                 key={task.id}
                 className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white/5 border border-white/10"
               >
-
                 <div>
-
                   <h4 className="font-medium">
                     {task.title}
                   </h4>
@@ -511,11 +609,9 @@ function Overview({
                   <p className="text-sm text-gray-400 mt-1">
                     {task.project_name || 'Project'}
                   </p>
-
                 </div>
 
                 <div className="flex items-center gap-3 flex-wrap">
-
                   <span
                     className={`text-xs px-3 py-1 rounded-full ${
                       task.priority === 'High'
@@ -539,29 +635,20 @@ function Overview({
                   >
                     {task.status}
                   </span>
-
                 </div>
-
               </div>
-
             ))}
-
           </div>
-
         )}
-
       </div>
 
       {/* Quick Access */}
-
       <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-
         <h3 className="text-lg font-semibold mb-4">
           Quick Access
         </h3>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-
           {[
             'Projects',
             'Messages',
@@ -569,7 +656,6 @@ function Overview({
             'AI Assistant',
             'Tasks'
           ].map(page => (
-
             <button
               key={page}
               onClick={() => onNavigate(page)}
@@ -578,15 +664,10 @@ function Overview({
               {page}
 
               <ArrowRight size={18} />
-
             </button>
-
           ))}
-
         </div>
-
       </div>
-
     </div>
   )
 }
@@ -602,6 +683,7 @@ function App() {
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [showNotifications, setShowNotifications] = useState(false)
+  const knownNotificationIdsRef = useRef<number[] | null>(null)
 
   // Load Notifications
   async function loadNotifications() {
@@ -623,9 +705,51 @@ function App() {
 
       const data = await response.json()
 
-      setNotifications(data.notifications || [])
-      setUnreadCount(data.unreadCount || 0)
+      const newNotifications: Notification[] = data.notifications || []
 
+      // First load establishes the baseline without showing old notifications.
+      if (knownNotificationIdsRef.current === null) {
+        knownNotificationIdsRef.current = newNotifications.map(item => item.id)
+      } else {
+        const knownIds = new Set(knownNotificationIdsRef.current)
+
+        const addedNotifications = newNotifications.filter(
+          item => !knownIds.has(item.id)
+        )
+
+        knownNotificationIdsRef.current = newNotifications.map(
+          item => item.id
+        )
+
+        // Check the saved browser notification preference.
+        let notificationsEnabled = false
+
+        try {
+          const saved = JSON.parse(
+            localStorage.getItem('collabai-settings') || '{}'
+          )
+
+          notificationsEnabled = saved.notifications === true
+        } catch {
+          notificationsEnabled = false
+        }
+
+        if (
+          notificationsEnabled &&
+          'Notification' in window &&
+          window.Notification.permission === 'granted'
+        ) {
+          addedNotifications.forEach(item => {
+            new window.Notification(item.title, {
+              body: item.message,
+              tag: `collabai-notification-${item.id}`
+            })
+          })
+        }
+      }
+
+      setNotifications(newNotifications)
+      setUnreadCount(data.unreadCount || 0)
     } catch (error) {
       console.error('Notification loading error:', error)
     }
@@ -633,6 +757,14 @@ function App() {
 
   useEffect(() => {
     loadNotifications()
+
+    const interval = window.setInterval(() => {
+      loadNotifications()
+    }, 30000)
+
+    return () => {
+      window.clearInterval(interval)
+    }
   }, [getToken])
 
   // Automatically link an accepted team invitation
@@ -699,7 +831,6 @@ function App() {
       }
 
       await loadNotifications()
-
     } catch (error) {
       console.error('Mark notification as read error:', error)
     }
@@ -725,7 +856,6 @@ function App() {
       }
 
       await loadNotifications()
-
     } catch (error) {
       console.error('Mark all notifications as read error:', error)
     }
@@ -766,310 +896,258 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0b0814] text-white flex">
+    <VideoCallProvider>
+      <div className="min-h-screen bg-[#0b0814] text-white flex">
 
-      {/* Mobile Sidebar Overlay */}
-
-      {sidebarOpen && (
-        <button
-          onClick={() => setSidebarOpen(false)}
-          className="fixed inset-0 bg-black/60 z-40 lg:hidden"
-          aria-label="Close menu"
-        />
-      )}
-
-      {/* Sidebar */}
-
-      <aside
-        className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#110d1d] border-r border-white/10 p-5 flex flex-col transition-transform ${
-          sidebarOpen
-            ? 'translate-x-0'
-            : '-translate-x-full lg:translate-x-0'
-        }`}
-      >
-
-        <div className="flex items-center justify-between mb-10">
-
-          <h1 className="text-2xl font-bold text-violet-400">
-            CollabAI
-          </h1>
-
+        {/* Mobile Sidebar Overlay */}
+        {sidebarOpen && (
           <button
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden"
-          >
-            <X />
-          </button>
+            className="fixed inset-0 bg-black/60 z-40 lg:hidden"
+            aria-label="Close menu"
+          />
+        )}
 
-        </div>
-
-        <p className="text-xs uppercase text-gray-500 mb-4">
-          Workspace
-        </p>
-
-        {/* Navigation */}
-
-        <nav className="space-y-2">
-
-          {menuItems.map(item => {
-            const Icon = item.icon
-
-            return (
-              <button
-                key={item.name}
-                onClick={() => {
-                  setActiveMenu(item.name)
-                  setSidebarOpen(false)
-                }}
-                className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition ${
-                  activeMenu === item.name
-                    ? 'bg-violet-600 text-white'
-                    : 'text-gray-400 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-
-                <Icon size={19} />
-
-                {item.name}
-
-              </button>
-            )
-          })}
-
-        </nav>
-
-        {/* Sidebar Footer */}
-
-        <div className="mt-auto p-4 rounded-xl bg-violet-600/10 border border-violet-500/20">
-
-          <Bot className="text-violet-400 mb-2" />
-
-          <p className="font-medium">
-            CollabAI Workspace
-          </p>
-
-          <p className="text-xs text-gray-400 mt-1">
-            Work better together.
-          </p>
-
-        </div>
-
-      </aside>
-
-      {/* Main Content */}
-
-      <main className="flex-1 min-w-0">
-
-        {/* Header */}
-
-        <header className="min-h-20 px-5 lg:px-8 border-b border-white/10 flex items-center justify-between gap-4">
-
-          <div className="flex items-center gap-3">
+        {/* Sidebar */}
+        <aside
+          className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#110d1d] border-r border-white/10 p-5 flex flex-col transition-transform ${
+            sidebarOpen
+              ? 'translate-x-0'
+              : '-translate-x-full lg:translate-x-0'
+          }`}
+        >
+          <div className="flex items-center justify-between mb-10">
+            <h1 className="text-2xl font-bold text-violet-400">
+              CollabAI
+            </h1>
 
             <button
-              onClick={() => setSidebarOpen(true)}
+              onClick={() => setSidebarOpen(false)}
               className="lg:hidden"
             >
-              <Menu />
+              <X />
             </button>
-
-            <div>
-
-              <h2 className="text-lg font-semibold">
-                {activeMenu}
-              </h2>
-
-              <p className="text-xs text-gray-500">
-                Your collaboration workspace
-              </p>
-
-            </div>
-
           </div>
 
-          {/* Header Search */}
+          <p className="text-xs uppercase text-gray-500 mb-4">
+            Workspace
+          </p>
 
-          <div className="flex items-center gap-3">
+          {/* Navigation */}
+          <nav className="space-y-2">
+            {menuItems.map(item => {
+              const Icon = item.icon
 
-            <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#171225] border border-white/10">
+              return (
+                <button
+                  key={item.name}
+                  onClick={() => {
+                    setActiveMenu(item.name)
+                    setSidebarOpen(false)
+                  }}
+                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition ${
+                    activeMenu === item.name
+                      ? 'bg-violet-600 text-white'
+                      : 'text-gray-400 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  <Icon size={19} />
 
-              <Search
-                size={17}
-                className="text-gray-400"
-              />
+                  {item.name}
+                </button>
+              )
+            })}
+          </nav>
 
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                onFocus={() => setActiveMenu('Projects')}
-                placeholder="Search projects..."
-                className="bg-transparent outline-none text-sm w-40"
-              />
+          {/* Sidebar Footer */}
+          <div className="mt-auto p-4 rounded-xl bg-violet-600/10 border border-violet-500/20">
+            <Bot className="text-violet-400 mb-2" />
 
-            </div>
+            <p className="font-medium">
+              CollabAI Workspace
+            </p>
 
-            {/* Notification Button */}
+            <p className="text-xs text-gray-400 mt-1">
+              Work better together.
+            </p>
+          </div>
+        </aside>
 
-            <div className="relative">
+        {/* Main Content */}
+        <main className="flex-1 min-w-0">
 
+          {/* Header */}
+          <header className="min-h-20 px-5 lg:px-8 border-b border-white/10 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
               <button
-                onClick={() => setShowNotifications(!showNotifications)}
-                className="relative p-2 rounded-xl hover:bg-white/10 transition"
-                aria-label="Notifications"
+                onClick={() => setSidebarOpen(true)}
+                className="lg:hidden"
               >
-                <Bell size={20} className="text-gray-300" />
-
-                {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-500 text-white text-xs flex items-center justify-center">
-                    {unreadCount > 99 ? '99+' : unreadCount}
-                  </span>
-                )}
+                <Menu />
               </button>
 
-              {showNotifications && (
-                <div className="absolute right-0 top-12 w-80 sm:w-96 bg-[#171225] border border-white/10 rounded-xl shadow-2xl z-50">
+              <div>
+                <h2 className="text-lg font-semibold">
+                  {activeMenu}
+                </h2>
 
-                  {/* Notification Header */}
+                <p className="text-xs text-gray-500">
+                  Your collaboration workspace
+                </p>
+              </div>
+            </div>
 
-                  <div className="p-4 border-b border-white/10">
+            {/* Header Search */}
+            <div className="flex items-center gap-3">
+              <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#171225] border border-white/10">
+                <Search
+                  size={17}
+                  className="text-gray-400"
+                />
 
-                    <div className="flex items-center justify-between">
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  onFocus={() => setActiveMenu('Projects')}
+                  placeholder="Search projects..."
+                  className="bg-transparent outline-none text-sm w-40"
+                />
+              </div>
 
-                      <h3 className="font-semibold">
-                        Notifications
-                      </h3>
+              {/* Notification Button */}
+              <div className="relative">
+                <button
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className="relative p-2 rounded-xl hover:bg-white/10 transition"
+                  aria-label="Notifications"
+                >
+                  <Bell size={20} className="text-gray-300" />
 
-                      <span className="text-xs text-gray-400">
-                        {unreadCount} unread
-                      </span>
+                  {unreadCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-500 text-white text-xs flex items-center justify-center">
+                      {unreadCount > 99 ? '99+' : unreadCount}
+                    </span>
+                  )}
+                </button>
 
+                {showNotifications && (
+                  <div className="absolute right-0 top-12 w-80 sm:w-96 bg-[#171225] border border-white/10 rounded-xl shadow-2xl z-50">
+
+                    {/* Notification Header */}
+                    <div className="p-4 border-b border-white/10">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-semibold">
+                          Notifications
+                        </h3>
+
+                        <span className="text-xs text-gray-400">
+                          {unreadCount} unread
+                        </span>
+                      </div>
+
+                      {unreadCount > 0 && (
+                        <button
+                          onClick={markAllNotificationsAsRead}
+                          className="text-xs text-violet-400 hover:text-violet-300 mt-3"
+                        >
+                          Mark all as read
+                        </button>
+                      )}
                     </div>
 
-                    {unreadCount > 0 && (
-                      <button
-                        onClick={markAllNotificationsAsRead}
-                        className="text-xs text-violet-400 hover:text-violet-300 mt-3"
-                      >
-                        Mark all as read
-                      </button>
-                    )}
+                    {/* Notification List */}
+                    <div className="max-h-80 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <p className="p-6 text-center text-sm text-gray-400">
+                          No notifications yet.
+                        </p>
+                      ) : (
+                        notifications.map(notification => (
+                          <div
+                            key={notification.id}
+                            className={`p-4 border-b border-white/5 ${
+                              notification.is_read
+                                ? ''
+                                : 'bg-violet-500/10'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3">
+                              <div className="mt-1">
+                                <Bell
+                                  size={16}
+                                  className="text-violet-400"
+                                />
+                              </div>
 
-                  </div>
+                              <div className="flex-1 min-w-0">
+                                <p className="text-sm font-medium">
+                                  {notification.title}
+                                </p>
 
-                                    {/* Notification List */}
+                                <p className="text-xs text-gray-400 mt-1">
+                                  {notification.message}
+                                </p>
 
-                  <div className="max-h-80 overflow-y-auto">
+                                <p className="text-xs text-gray-500 mt-2">
+                                  {new Date(notification.created_at).toLocaleString()}
+                                </p>
 
-                    {notifications.length === 0 ? (
-                      <p className="p-6 text-center text-sm text-gray-400">
-                        No notifications yet.
-                      </p>
-                    ) : (
-                      notifications.map(notification => (
-                        <div
-                          key={notification.id}
-                          className={`p-4 border-b border-white/5 ${
-                            notification.is_read
-                              ? ''
-                              : 'bg-violet-500/10'
-                          }`}
-                        >
-
-                          <div className="flex items-start gap-3">
-
-                            <div className="mt-1">
-                              <Bell
-                                size={16}
-                                className="text-violet-400"
-                              />
-                            </div>
-
-                            <div className="flex-1 min-w-0">
-
-                              <p className="text-sm font-medium">
-                                {notification.title}
-                              </p>
-
-                              <p className="text-xs text-gray-400 mt-1">
-                                {notification.message}
-                              </p>
-
-                              <p className="text-xs text-gray-500 mt-2">
-                                {new Date(notification.created_at).toLocaleString()}
-                              </p>
+                                {!notification.is_read && (
+                                  <button
+                                    onClick={() =>
+                                      markNotificationAsRead(notification.id)
+                                    }
+                                    className="text-xs text-violet-400 hover:text-violet-300 mt-2"
+                                  >
+                                    Mark as read
+                                  </button>
+                                )}
+                              </div>
 
                               {!notification.is_read && (
-                                <button
-                                  onClick={() =>
-                                    markNotificationAsRead(notification.id)
-                                  }
-                                  className="text-xs text-violet-400 hover:text-violet-300 mt-2"
-                                >
-                                  Mark as read
-                                </button>
+                                <span className="w-2 h-2 rounded-full bg-violet-400 mt-1" />
                               )}
-
                             </div>
-
-                            {!notification.is_read && (
-                              <span className="w-2 h-2 rounded-full bg-violet-400 mt-1" />
-                            )}
-
                           </div>
+                        ))
+                      )}
+                    </div>
 
-                        </div>
-                      ))
-                    )}
-
+                    {/* Close Button */}
+                    <div className="p-3 border-t border-white/10">
+                      <button
+                        onClick={() => setShowNotifications(false)}
+                        className="w-full text-sm text-violet-400 hover:text-violet-300"
+                      >
+                        Close
+                      </button>
+                    </div>
                   </div>
-
-                  {/* Close Button */}
-
-                  <div className="p-3 border-t border-white/10">
-
-                    <button
-                      onClick={() => setShowNotifications(false)}
-                      className="w-full text-sm text-violet-400 hover:text-violet-300"
-                    >
-                      Close
-                    </button>
-
-                  </div>
-
-                </div>
-              )}
-
-            </div>
-
-            <div className="w-9 h-9 rounded-full bg-violet-600 flex items-center justify-center">
-              N
-            </div>
-
-          </div>
-
-        </header>
-
-        {/* Page Content */}
-
-        <section className="p-5 lg:p-8">
-          <Suspense
-            fallback={
-              <div className="flex items-center justify-center min-h-64 text-violet-400">
-                Loading page...
+                )}
               </div>
-            }
-          >
-            {renderPage()}
-          </Suspense>
-        </section>
 
-      </main>
+              <div className="w-9 h-9 rounded-full bg-violet-600 flex items-center justify-center">
+                N
+              </div>
+            </div>
+          </header>
 
-    </div>
+          {/* Page Content */}
+          <section className="p-5 lg:p-8">
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center min-h-64 text-violet-400">
+                  Loading page...
+                </div>
+              }
+            >
+              {renderPage()}
+            </Suspense>
+          </section>
+        </main>
+      </div>
+    </VideoCallProvider>
   )
 }
 
 export default App
-
-
-

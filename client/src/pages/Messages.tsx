@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
 import { StreamChat, type Channel } from 'stream-chat'
+import { useVideoCall } from '../context/VideoCallContext'
 import {
   Search,
   Send,
@@ -10,7 +11,33 @@ import {
   Video,
   Smile,
   Plus,
+  PhoneOff,
+  Loader2,
 } from 'lucide-react'
+
+const StreamCall = lazy(() =>
+  import('@stream-io/video-react-sdk').then((module) => ({
+    default: module.StreamCall,
+  }))
+)
+
+const StreamTheme = lazy(() =>
+  import('@stream-io/video-react-sdk').then((module) => ({
+    default: module.StreamTheme,
+  }))
+)
+
+const SpeakerLayout = lazy(() =>
+  import('@stream-io/video-react-sdk').then((module) => ({
+    default: module.SpeakerLayout,
+  }))
+)
+
+const CallControls = lazy(() =>
+  import('@stream-io/video-react-sdk').then((module) => ({
+    default: module.CallControls,
+  }))
+)
 
 const API = 'http://127.0.0.1:5000/api'
 
@@ -20,11 +47,18 @@ type Contact = {
   image?: string
 }
 
+type ChatAttachment = {
+  type: 'image' | 'file'
+  url: string
+  name: string
+}
+
 type ChatMessage = {
   id: string
   text: string
   time: string
   own: boolean
+  attachments: ChatAttachment[]
 }
 
 type Chat = {
@@ -39,6 +73,8 @@ type Chat = {
   messages: ChatMessage[]
   unreadCount: number
 }
+
+type CallMode = 'voice' | 'video'
 
 const avatarColors = [
   'bg-pink-600',
@@ -74,32 +110,57 @@ function mapMessages(
   messages: NonNullable<Channel['messagePaginator']['items']>,
   currentUserId: string
 ): ChatMessage[] {
-  return messages
-    .filter((msg) => Boolean(msg.text))
-    .map((msg) => ({
-      id: msg.id || String(msg.created_at),
-      text: msg.text || '',
-      time: formatTime(msg.created_at),
-      own: msg.user?.id === currentUserId,
-    }))
+  return messages.map((msg) => ({
+    id: msg.id || String(msg.created_at),
+    text: msg.text || '',
+    time: formatTime(msg.created_at),
+    own: msg.user?.id === currentUserId,
+    attachments: (msg.attachments || [])
+      .map((attachment) => ({
+        type:
+          attachment.type === 'image'
+            ? 'image' as const
+            : 'file' as const,
+        url: attachment.image_url || attachment.asset_url || '',
+        name: attachment.title || 'Attachment',
+      }))
+      .filter((attachment) => Boolean(attachment.url)),
+  }))
 }
 
 function Messages() {
   const { getToken, userId } = useAuth()
 
+  const {
+    activeCall,
+    loadingVideo,
+    videoError,
+    clearVideoError,
+    startDirectCall,
+    leaveCall,
+  } = useVideoCall()
+
   const [chats, setChats] = useState<Chat[]>([])
   const [activeChat, setActiveChat] = useState('')
-  const activeChatRef = useRef('') 
+  const activeChatRef = useRef('')
+
   activeChatRef.current = activeChat
+
   const [message, setMessage] = useState('')
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
+  const [calling, setCalling] = useState(false)
+  const [callMode, setCallMode] = useState<CallMode | null>(null)
   const [error, setError] = useState('')
+
+  const [pendingFiles, setPendingFiles] = useState<File[]>([])
+  const [uploadingFiles, setUploadingFiles] = useState(false)
 
   const clientRef = useRef<StreamChat | null>(null)
   const channelsRef = useRef<Map<string, Channel>>(new Map())
   const bottomRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Load authenticated user and Stream Chat conversations
   useEffect(() => {
@@ -119,7 +180,9 @@ function Messages() {
         const clerkToken = await getToken()
 
         if (!clerkToken) {
-          throw new Error('Authentication token is unavailable. Please sign in again.')
+          throw new Error(
+            'Authentication token is unavailable. Please sign in again.'
+          )
         }
 
         const headers = {
@@ -127,7 +190,6 @@ function Messages() {
           'Content-Type': 'application/json',
         }
 
-        // Register the current user with Stream Chat
         const registerResponse = await fetch(`${API}/chat/users`, {
           method: 'POST',
           headers,
@@ -137,7 +199,6 @@ function Messages() {
           throw new Error('Could not register your chat account.')
         }
 
-        // Get Stream Chat token
         const tokenResponse = await fetch(`${API}/chat/token`, {
           method: 'POST',
           headers,
@@ -153,7 +214,6 @@ function Messages() {
           throw new Error('Stream Chat credentials are incomplete.')
         }
 
-        // Connect to Stream Chat
         const client = new StreamChat(tokenData.apiKey)
         connectedClient = client
 
@@ -169,7 +229,6 @@ function Messages() {
 
         clientRef.current = client
 
-        // Load accepted team contacts
         const contactsResponse = await fetch(`${API}/chat/contacts`, {
           headers,
         })
@@ -189,7 +248,6 @@ function Messages() {
           return
         }
 
-        // Create or retrieve one-to-one channels
         const loadedChats: Chat[] = []
 
         for (let index = 0; index < contacts.length; index++) {
@@ -213,22 +271,35 @@ function Messages() {
 
             if (cancelled) return
 
-            // Listen for new messages in real time
             channel.on('message.new', (event) => {
               const incoming = event.message
 
-              if (!incoming?.text) return
+              if (
+                !incoming ||
+                (!incoming.text && !(incoming.attachments?.length))
+              ) {
+                return
+              }
 
               const newMessage: ChatMessage = {
                 id: incoming.id || String(incoming.created_at),
-                text: incoming.text,
+                text: incoming.text || '',
                 time: formatTime(incoming.created_at),
                 own: incoming.user?.id === userId,
+                attachments: (incoming.attachments || [])
+                  .map((item) => ({
+                    type:
+                      item.type === 'image'
+                        ? 'image' as const
+                        : 'file' as const,
+                    url: item.image_url || item.asset_url || '',
+                    name: item.title || 'Attachment',
+                  }))
+                  .filter((item) => Boolean(item.url)),
               }
 
               setChats((currentChats) =>
                 currentChats.map((chat) => {
-
                   if (chat.id !== contact.id) return chat
 
                   const alreadyExists = chat.messages.some(
@@ -240,10 +311,11 @@ function Messages() {
                   return {
                     ...chat,
                     messages: [...chat.messages, newMessage],
-                    preview: newMessage.text,
+                    preview: newMessage.text || 'Attachment',
                     time: newMessage.time,
                     unreadCount:
-                      newMessage.own || chat.id === activeChatRef.current
+                      newMessage.own ||
+                      chat.id === activeChatRef.current
                         ? chat.unreadCount
                         : chat.unreadCount + 1,
                   }
@@ -267,7 +339,11 @@ function Messages() {
               color: avatarColors[index % avatarColors.length],
               image: contact.image,
               online: false,
-              preview: latestMessage?.text || 'Start a conversation',
+              preview:
+                latestMessage?.text ||
+                (latestMessage?.attachments.length
+                  ? 'Attachment'
+                  : 'Start a conversation'),
               time: latestMessage?.time || '',
               messages,
               unreadCount: channel.countUnread(),
@@ -283,10 +359,8 @@ function Messages() {
         if (cancelled) return
 
         setChats(loadedChats)
-
         setActiveChat('')
         activeChatRef.current = ''
-
       } catch (err) {
         console.error('CHAT INITIALIZATION ERROR:', err)
 
@@ -304,7 +378,7 @@ function Messages() {
       }
     }
 
-    loadChat()
+    void loadChat()
 
     return () => {
       cancelled = true
@@ -321,7 +395,7 @@ function Messages() {
     (chat) => chat.id === activeChat
   )
 
-  // Keep the message list scrolled to the latest message
+  // Scroll to the latest message
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: 'smooth',
@@ -329,36 +403,37 @@ function Messages() {
     })
   }, [selectedChat?.messages.length, activeChat])
 
-  // Send message through Stream Chat
-  const sendMessage = async () => {
-    const trimmed = message.trim()
+  // Send a text message
+const sendMessage = async () => {
+  const trimmed = message.trim()
 
-    if (!trimmed || !activeChat || sending) return
+  if (!trimmed || !activeChat || sending) return
 
-    const channel = channelsRef.current.get(activeChat)
+  const channel = channelsRef.current.get(activeChat)
 
-    if (!channel) {
-      setError('Conversation is not connected. Please refresh the page.')
-      return
-    }
+  if (!channel) {
+    setError('Conversation is not connected. Please refresh the page.')
+    return
+  }
 
-    try {
-      setSending(true)
-      setError('')
+  try {
+    setSending(true)
+    setError('')
 
-      const response = await channel.sendMessage({
-        message: {
-          text: trimmed,
-        },
-      })
+    const response = await channel.sendMessage({
+      message: {
+        text: trimmed,
+      },
+    })
 
-      const sentMessage = response.message
+    const sentMessage = response.message
 
       const newMessage: ChatMessage = {
         id: sentMessage.id || String(Date.now()),
         text: sentMessage.text || trimmed,
         time: formatTime(new Date()),
         own: true,
+        attachments: [],
       }
 
       setChats((current) =>
@@ -388,301 +463,646 @@ function Messages() {
     }
   }
 
+  // Upload and send photos or files
+  const sendAttachments = async () => {
+    if (
+      !activeChat ||
+      pendingFiles.length === 0 ||
+      uploadingFiles ||
+      sending
+    ) {
+      return
+    }
+
+    const channel = channelsRef.current.get(activeChat)
+
+    if (!channel) {
+      setError('Conversation is not connected.')
+      return
+    }
+
+    try {
+      setUploadingFiles(true)
+      setError('')
+
+      const attachments: Array<{
+        type: 'image' | 'file'
+        asset_url: string
+        thumb_url?: string
+        title?: string
+        custom: Record<string, never>
+      }> = []
+
+      for (const file of pendingFiles) {
+        if (file.size > 100 * 1024 * 1024) {
+          throw new Error(`${file.name} exceeds the 100 MB limit.`)
+        }
+
+        if (file.type.startsWith('image/')) {
+          const result = await channel.uploadImage({
+            file,
+          })
+
+          attachments.push({
+            type: 'image',
+            asset_url: result.file,
+            thumb_url: result.file,
+            custom: {},
+          })
+        } else {
+          const result = await channel.uploadFile({
+            file,
+          })
+
+          attachments.push({
+            type: 'file',
+            asset_url: result.file,
+            title: file.name,
+            custom: {},
+          })
+        }
+      }
+
+      const response = await channel.sendMessage({
+        message: {
+          text: message.trim(),
+          attachments,
+        },
+      })
+
+      const sent = response.message
+
+      const newMessage: ChatMessage = {
+        id: sent.id || String(Date.now()),
+        text: sent.text || '',
+        time: formatTime(new Date()),
+        own: true,
+        attachments: (sent.attachments || [])
+          .map((item) => ({
+            type:
+              item.type === 'image'
+                ? 'image' as const
+                : 'file' as const,
+            url: item.image_url || item.asset_url || '',
+            name: item.title || 'Attachment',
+          }))
+          .filter((item) => Boolean(item.url)),
+      }
+
+      setChats((current) =>
+        current.map((chat) =>
+          chat.id === activeChat
+            ? {
+                ...chat,
+                messages: [
+                  ...chat.messages.filter(
+                    (item) => item.id !== newMessage.id
+                  ),
+                  newMessage,
+                ],
+                preview: newMessage.text || 'Attachment',
+                time: newMessage.time,
+              }
+            : chat
+        )
+      )
+
+      setPendingFiles([])
+      setMessage('')
+    } catch (err) {
+      console.error('ATTACHMENT ERROR:', err)
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not upload attachments.'
+      )
+    } finally {
+      setUploadingFiles(false)
+    }
+  }
+
+  // Start a direct voice or video call
+  const startCall = async (mode: CallMode) => {
+    if (!selectedChat || calling || loadingVideo || activeCall) return
+
+    try {
+      setCalling(true)
+      setCallMode(mode)
+      setError('')
+      clearVideoError()
+
+      await startDirectCall(
+        selectedChat.id,
+        mode === 'voice' ? 'audio' : 'video'
+      )
+    } catch (err) {
+      console.error(`${mode.toUpperCase()} CALL ERROR:`, err)
+
+      setCallMode(null)
+      setError(
+        err instanceof Error
+          ? err.message
+          : `Could not start the ${mode} call.`
+      )
+    } finally {
+      setCalling(false)
+    }
+  }
+
+  // Leave the active call
+  const endCall = async () => {
+    try {
+      await leaveCall()
+    } catch (err) {
+      console.error('END CALL ERROR:', err)
+    } finally {
+      setCallMode(null)
+    }
+  }
+
   const filteredChats = chats.filter((chat) =>
     chat.name.toLowerCase().includes(search.toLowerCase())
   )
 
   return (
-    <div className="h-[calc(100vh-72px)] min-h-[500px] flex flex-col lg:flex-row overflow-hidden rounded-2xl border border-white/10 bg-[#100c1d]">
+    <>
+      <div className="h-[calc(100vh-72px)] min-h-[500px] flex flex-col lg:flex-row overflow-hidden rounded-2xl border border-white/10 bg-[#100c1d]">
 
-      {/* Conversation list */}
-      <aside className="w-full lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col">
+        {/* Conversation list */}
+        <aside className="w-full lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col">
 
-        <div className="p-5 border-b border-white/10">
-          <div className="flex justify-between items-center mb-5">
-            <div>
-              <h2 className="text-xl font-bold">Messages</h2>
-              <p className="text-xs text-gray-400 mt-1">
-                Your conversations
-              </p>
-            </div>
-
-            <button
-              className="p-2 rounded-lg bg-violet-600 hover:bg-violet-500"
-              title="Conversations"
-            >
-              <Plus size={19} />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10">
-            <Search size={17} className="text-gray-400" />
-
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search conversations..."
-              className="w-full bg-transparent outline-none text-sm text-white placeholder:text-gray-500"
-            />
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3 space-y-1">
-
-          {loading && (
-            <p className="text-center text-sm text-gray-400 py-8">
-              Connecting to chat...
-            </p>
-          )}
-
-          {!loading && filteredChats.map((chat) => (
-            <button
-              key={chat.id}
-              onClick={async () => {
-                setActiveChat(chat.id)
-                activeChatRef.current = chat.id
-
-                const channel = channelsRef.current.get(chat.id)
-
-                if (channel) {
-                  await channel.markRead()
-                }
-
-                setChats((currentChats) =>
-                  currentChats.map((item) =>
-                    item.id === chat.id
-                      ? { ...item, unreadCount: 0 }
-                      : item
-                  )
-                )
-
-                setError('')
-              }}      
-
-              className={`w-full text-left p-3 rounded-xl flex gap-3 transition ${
-                activeChat === chat.id
-                  ? 'bg-violet-600/20 border border-violet-500/30'
-                  : 'hover:bg-white/5 border border-transparent'
-              }`}
-            >
-              <div className="relative shrink-0">
-                {chat.image ? (
-                  <img
-                    src={chat.image}
-                    alt={chat.name}
-                    className="w-11 h-11 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className={`w-11 h-11 rounded-full ${chat.color} flex items-center justify-center font-semibold`}>
-                    {chat.initials}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex-1 min-w-0">
-                <div className="flex justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-medium text-sm truncate">
-                      {chat.name}
-                    </span>
-
-                    {chat.unreadCount > 0 && (
-                      <span className="min-w-5 h-5 px-1 rounded-full bg-violet-600 text-white text-[10px] font-bold flex items-center justify-center">
-                        {chat.unreadCount}
-                      </span>
-                    )}
-                  </div>
-
-                  <span className="text-[10px] text-gray-500 shrink-0">
-                    {chat.time}
-                  </span>
-                </div>
-
-                <p className="text-xs text-gray-400 truncate mt-1">
-                  {chat.preview}
+          <div className="p-5 border-b border-white/10">
+            <div className="flex justify-between items-center mb-5">
+              <div>
+                <h2 className="text-xl font-bold">Messages</h2>
+                <p className="text-xs text-gray-400 mt-1">
+                  Your conversations
                 </p>
               </div>
-            </button>
-          ))}
 
-          {!loading && filteredChats.length === 0 && (
-            <p className="text-center text-sm text-gray-500 py-8">
-              {search
-                ? 'No conversations found.'
-                : 'No team contacts available yet.'}
-            </p>
-          )}
-        </div>
-      </aside>
-
-      {/* Active conversation */}
-      <section className="flex-1 min-w-0 flex flex-col">
-
-        {selectedChat ? (
-          <>
-            <header className="h-[76px] px-5 border-b border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                {selectedChat.image ? (
-                  <img
-                    src={selectedChat.image}
-                    alt={selectedChat.name}
-                    className="w-10 h-10 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className={`w-10 h-10 rounded-full ${selectedChat.color} flex items-center justify-center text-sm font-semibold`}>
-                    {selectedChat.initials}
-                  </div>
-                )}
-
-                <div>
-                  <h3 className="font-semibold text-sm">
-                    {selectedChat.name}
-                  </h3>
-
-                  <p className="text-xs text-gray-400">
-                    Team member
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 text-gray-400">
-                <button
-                  className="p-2 rounded-lg hover:bg-white/5"
-                  title="Voice call"
-                >
-                  <Phone size={18} />
-                </button>
-
-                <button
-                  className="p-2 rounded-lg hover:bg-white/5"
-                  title="Video call"
-                >
-                  <Video size={19} />
-                </button>
-
-                <button
-                  className="p-2 rounded-lg hover:bg-white/5"
-                  title="More options"
-                >
-                  <MoreVertical size={19} />
-                </button>
-              </div>
-            </header>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
-
-              <div className="text-center">
-                <span className="text-[11px] text-gray-500 bg-white/5 px-3 py-1 rounded-full">
-                  Conversation
-                </span>
-              </div>
-
-              {selectedChat.messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex ${
-                    msg.own ? 'justify-end' : 'justify-start'
-                  }`}
-                >
-                  <div className={`max-w-[80%] sm:max-w-[65%] ${
-                    msg.own ? 'items-end' : 'items-start'
-                  } flex flex-col`}>
-                    <div className={`px-4 py-3 rounded-2xl text-sm leading-6 break-words ${
-                      msg.own
-                        ? 'bg-violet-600 text-white rounded-br-sm'
-                        : 'bg-[#211a30] text-gray-200 rounded-bl-sm'
-                    }`}>
-                      {msg.text}
-                    </div>
-
-                    <span className="text-[10px] text-gray-500 mt-1 px-1">
-                      {msg.time}
-                    </span>
-                  </div>
-                </div>
-              ))}
-
-              {selectedChat.messages.length === 0 && (
-                <p className="text-center text-sm text-gray-500 py-10">
-                  No messages yet. Start the conversation!
-                </p>
-              )}
-
-              <div ref={bottomRef} />
+              <button
+                className="p-2 rounded-lg bg-violet-600 hover:bg-violet-500"
+                title="Conversations"
+              >
+                <Plus size={19} />
+              </button>
             </div>
 
-            {error && (
-              <p className="text-xs text-red-400 px-5 py-2">
-                {error}
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/10">
+              <Search size={17} className="text-gray-400" />
+
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search conversations..."
+                className="w-full bg-transparent outline-none text-sm text-white placeholder:text-gray-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-1">
+
+            {loading && (
+              <p className="text-center text-sm text-gray-400 py-8">
+                Connecting to chat...
               </p>
             )}
 
-            <div className="p-4 border-t border-white/10">
-              <div className="flex items-center gap-2 bg-[#1b1528] border border-white/10 rounded-xl p-2">
+            {!loading && filteredChats.map((chat) => (
+              <button
+                key={chat.id}
+                onClick={async () => {
+                  setActiveChat(chat.id)
+                  activeChatRef.current = chat.id
 
-                <button
-                  className="p-2 text-gray-400 hover:text-violet-300"
-                  title="Attachments"
-                >
-                  <Paperclip size={19} />
-                </button>
+                  const channel = channelsRef.current.get(chat.id)
 
-                <input
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault()
-                      void sendMessage()
+                  if (channel) {
+                    await channel.markRead()
+                  }
+
+                  setChats((currentChats) =>
+                    currentChats.map((item) =>
+                      item.id === chat.id
+                        ? { ...item, unreadCount: 0 }
+                        : item
+                    )
+                  )
+
+                  setError('')
+                }}
+                className={`w-full text-left p-3 rounded-xl flex gap-3 transition ${
+                  activeChat === chat.id
+                    ? 'bg-violet-600/20 border border-violet-500/30'
+                    : 'hover:bg-white/5 border border-transparent'
+                }`}
+              >
+                <div className="relative shrink-0">
+                  {chat.image ? (
+                    <img
+                      src={chat.image}
+                      alt={chat.name}
+                      className="w-11 h-11 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className={`w-11 h-11 rounded-full ${chat.color} flex items-center justify-center font-semibold`}>
+                      {chat.initials}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="font-medium text-sm truncate">
+                        {chat.name}
+                      </span>
+
+                      {chat.unreadCount > 0 && (
+                        <span className="min-w-5 h-5 px-1 rounded-full bg-violet-600 text-white text-[10px] font-bold flex items-center justify-center">
+                          {chat.unreadCount}
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="text-[10px] text-gray-500 shrink-0">
+                      {chat.time}
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-gray-400 truncate mt-1">
+                    {chat.preview}
+                  </p>
+                </div>
+              </button>
+            ))}
+
+            {!loading && filteredChats.length === 0 && (
+              <p className="text-center text-sm text-gray-500 py-8">
+                {search
+                  ? 'No conversations found.'
+                  : 'No team contacts available yet.'}
+              </p>
+            )}
+          </div>
+        </aside>
+
+        {/* Active conversation */}
+        <section className="flex-1 min-w-0 flex flex-col">
+
+          {selectedChat ? (
+            <>
+              <header className="h-[76px] px-5 border-b border-white/10 flex items-center justify-between shrink-0">
+                <div className="flex items-center gap-3">
+                  {selectedChat.image ? (
+                    <img
+                      src={selectedChat.image}
+                      alt={selectedChat.name}
+                      className="w-10 h-10 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className={`w-10 h-10 rounded-full ${selectedChat.color} flex items-center justify-center text-sm font-semibold`}>
+                      {selectedChat.initials}
+                    </div>
+                  )}
+
+                  <div>
+                    <h3 className="font-semibold text-sm">
+                      {selectedChat.name}
+                    </h3>
+
+                    <p className="text-xs text-gray-400">
+                      Team member
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 text-gray-400">
+                  <button
+                    onClick={() => void startCall('voice')}
+                    disabled={calling || loadingVideo || Boolean(activeCall)}
+                    className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-40"
+                    title="Start voice call"
+                  >
+                    {calling && callMode === 'voice' ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <Phone size={18} />
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => void startCall('video')}
+                    disabled={calling || loadingVideo || Boolean(activeCall)}
+                    className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-40"
+                    title="Start video call"
+                  >
+                    {calling && callMode === 'video' ? (
+                      <Loader2 size={19} className="animate-spin" />
+                    ) : (
+                      <Video size={19} />
+                    )}
+                  </button>
+
+                  <button
+                    className="p-2 rounded-lg hover:bg-white/5"
+                    title="More options"
+                  >
+                    <MoreVertical size={19} />
+                  </button>
+                </div>
+              </header>
+
+              {/* Message history */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+
+                <div className="text-center">
+                  <span className="text-[11px] text-gray-500 bg-white/5 px-3 py-1 rounded-full">
+                    Conversation
+                  </span>
+                </div>
+
+                {selectedChat.messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className={`flex ${
+                      msg.own ? 'justify-end' : 'justify-start'
+                    }`}
+                  >
+                    <div className={`max-w-[80%] sm:max-w-[65%] ${
+                      msg.own ? 'items-end' : 'items-start'
+                    } flex flex-col`}>
+
+                      {msg.text && (
+                        <div className={`px-4 py-3 rounded-2xl text-sm leading-6 break-words ${
+                          msg.own
+                            ? 'bg-violet-600 text-white rounded-br-sm'
+                            : 'bg-[#211a30] text-gray-200 rounded-bl-sm'
+                        }`}>
+                          {msg.text}
+                        </div>
+                      )}
+
+                      {/* Uploaded images and files */}
+                      {msg.attachments.map((attachment, index) => (
+                        <div
+                          key={`${msg.id}-${index}`}
+                          className="mt-2"
+                        >
+                          {attachment.type === 'image' ? (
+                            <a
+                              href={attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              <img
+                                src={attachment.url}
+                                alt={attachment.name}
+                                className="max-w-full max-h-64 rounded-xl object-contain"
+                              />
+                            </a>
+                          ) : (
+                            <a
+                              href={attachment.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="flex items-center gap-2 p-3 rounded-xl bg-[#211a30] text-violet-300 hover:bg-violet-600/20"
+                            >
+                              <Paperclip size={18} />
+                              <span className="text-sm break-all">
+                                {attachment.name}
+                              </span>
+                            </a>
+                          )}
+                        </div>
+                      ))}
+
+                      <span className="text-[10px] text-gray-500 mt-1 px-1">
+                        {msg.time}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+
+                {selectedChat.messages.length === 0 && (
+                  <p className="text-center text-sm text-gray-500 py-10">
+                    No messages yet. Start the conversation!
+                  </p>
+                )}
+
+                <div ref={bottomRef} />
+              </div>
+
+              {error && (
+                <p className="text-xs text-red-400 px-5 py-2">
+                  {error}
+                </p>
+              )}
+
+              {videoError && (
+                <p className="text-xs text-red-400 px-5 py-2">
+                  {videoError}
+                </p>
+              )}
+
+              {/* Message composer */}
+              <div className="p-4 border-t border-white/10">
+
+                {/* Pending attachment previews */}
+                {pendingFiles.length > 0 && (
+                  <div className="mb-3 flex flex-wrap gap-2">
+                    {pendingFiles.map((file, index) => (
+                      <div
+                        key={`${file.name}-${index}`}
+                        className="flex items-center gap-2 bg-violet-600/20 border border-violet-500/30 rounded-lg px-3 py-2 text-xs"
+                      >
+                        <Paperclip size={14} />
+
+                        <span className="max-w-36 truncate">
+                          {file.name}
+                        </span>
+
+                        <button
+                          onClick={() =>
+                            setPendingFiles((current) =>
+                              current.filter((_, i) => i !== index)
+                            )
+                          }
+                          className="text-red-400 hover:text-red-300"
+                          title="Remove attachment"
+                          disabled={uploadingFiles}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 bg-[#1b1528] border border-white/10 rounded-xl p-2">
+
+                  {/* Attachment picker */}
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadingFiles || sending}
+                    className="p-2 text-gray-400 hover:text-violet-300 disabled:opacity-40"
+                    title="Attach files or photos"
+                  >
+                    <Paperclip size={19} />
+                  </button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip"
+                    className="hidden"
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files || [])
+
+                      setPendingFiles((current) => [
+                        ...current,
+                        ...files,
+                      ])
+
+                      e.target.value = ''
+                    }}
+                  />
+
+                  {/* Message input */}
+                  <input
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+
+                        if (pendingFiles.length > 0) {
+                          void sendAttachments()
+                        } else {
+                          void sendMessage()
+                        }
+                      }
+                    }}
+                    placeholder="Write your message..."
+                    className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-gray-500"
+                  />
+
+                  {/* Emoji button - picker to be added separately */}
+                  <button
+                    className="p-2 text-gray-400 hover:text-violet-300"
+                    title="Emoji"
+                    type="button"
+                  >
+                    <Smile size={19} />
+                  </button>
+
+                  {/* Send message or attachments */}
+                  <button
+                    onClick={() =>
+                      pendingFiles.length > 0
+                        ? void sendAttachments()
+                        : void sendMessage()
                     }
-                  }}
-                  placeholder="Write your message..."
-                  className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-gray-500"
-                />
+                    disabled={
+                      (!message.trim() && pendingFiles.length === 0) ||
+                      sending ||
+                      uploadingFiles
+                    }
+                    className="p-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                    title="Send message"
+                  >
+                    {uploadingFiles || sending ? (
+                      <Loader2
+                        size={17}
+                        className="animate-spin"
+                      />
+                    ) : (
+                      <Send size={17} />
+                    )}
+                  </button>
+                </div>
 
-                <button
-                  className="p-2 text-gray-400 hover:text-violet-300"
-                  title="Emoji"
-                >
-                  <Smile size={19} />
-                </button>
-
-                <button
-                  onClick={async () => void sendMessage()}
-                  disabled={!message.trim() || sending}
-                  className="p-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
-                  title="Send message"
-                >
-                  <Send size={17} />
-                </button>
+                <p className="text-[10px] text-gray-500 mt-2 text-center">
+                  Press Enter to send a message
+                </p>
               </div>
+            </>
+          ) : (
+            <div className="flex-1 flex items-center justify-center p-6 text-center">
+              <div>
+                <div className="w-16 h-16 rounded-2xl bg-violet-600/20 flex items-center justify-center mx-auto mb-4">
+                  <Send size={28} className="text-violet-400" />
+                </div>
 
-              <p className="text-[10px] text-gray-500 mt-2 text-center">
-                Press Enter to send a message
-              </p>
+                <h3 className="font-semibold text-lg mb-2">
+                  {loading ? 'Connecting to Chat' : 'Welcome to Messages'}
+                </h3>
+
+                <p className="text-sm text-gray-400 max-w-sm">
+                  {loading
+                    ? 'Please wait while your conversations load.'
+                    : error || 'Select a team member to start a conversation.'}
+                </p>
+              </div>
             </div>
-          </>
-        ) : (
-          <div className="flex-1 flex items-center justify-center p-6 text-center">
-            <div>
-              <div className="w-16 h-16 rounded-2xl bg-violet-600/20 flex items-center justify-center mx-auto mb-4">
-                <Send size={28} className="text-violet-400" />
+          )}
+        </section>
+      </div>
+
+      {/* Active voice or video call screen */}
+      {activeCall && (
+        <div className="fixed inset-0 z-[100] bg-[#090611]/95 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-5xl h-[85vh] max-h-[850px] rounded-2xl overflow-hidden border border-violet-500/30 bg-[#100c1d] flex flex-col shadow-2xl shadow-violet-950/40">
+
+            <div className="h-16 px-5 flex items-center justify-between border-b border-white/10 shrink-0">
+              <div>
+                <h3 className="font-semibold text-white">
+                  {callMode === 'voice' ? 'Voice Call' : 'Video Call'}
+                </h3>
+
+                <p className="text-xs text-gray-400">
+                  {selectedChat?.name || 'Direct call'}
+                </p>
               </div>
 
-              <h3 className="font-semibold text-lg mb-2">
-                {loading ? 'Connecting to Chat' : 'Welcome to Messages'}
-              </h3>
+              <button
+                onClick={() => void endCall()}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition"
+              >
+                <PhoneOff size={17} />
+                End call
+              </button>
+            </div>
 
-              <p className="text-sm text-gray-400 max-w-sm">
-                {loading
-                  ? 'Please wait while your conversations load.'
-                  : error || 'Select a team member to start a conversation.'}
-              </p>
+            <div className="flex-1 min-h-0 p-3 sm:p-5">
+              <Suspense
+                fallback={
+                  <div className="h-full flex items-center justify-center text-gray-400">
+                    Loading call interface...
+                  </div>
+                }
+              >
+                <StreamCall call={activeCall}>
+                  <StreamTheme>
+                    <div className="h-full flex flex-col">
+                      <div className="flex-1 min-h-0 overflow-hidden">
+                        <SpeakerLayout />
+                      </div>
+
+                      <div className="pt-4 flex justify-center">
+                        <CallControls />
+                      </div>
+                    </div>
+                  </StreamTheme>
+                </StreamCall>
+              </Suspense>
             </div>
           </div>
-        )}
-      </section>
-    </div>
+        </div>
+      )}
+    </>
   )
 }
 

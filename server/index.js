@@ -98,6 +98,6 @@ app.use('/api/meetings', meetingsRoute);
 app.use('/api/ai', aiRoute);
 
 // Start server
-app.listen(PORT, '0.0.0.0', () => {
+app.listen(PORT, '127.0.0.1', () => {
     console.log(`CollabAI server running on port ${PORT}`);
 });

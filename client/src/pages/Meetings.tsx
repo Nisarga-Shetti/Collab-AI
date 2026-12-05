@@ -1,8 +1,7 @@
-
 import { useEffect, useState, lazy, Suspense } from 'react'
 import type { FormEvent } from 'react'
-import type { StreamVideoClient } from '@stream-io/video-react-sdk'
 import { useAuth } from '@clerk/react'
+import { useVideoCall } from '../context/VideoCallContext'
 
 import {
   Video,
@@ -19,12 +18,6 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react'
-
-const StreamVideo = lazy(() =>
-  import('@stream-io/video-react-sdk').then((m) => ({
-    default: m.StreamVideo,
-  }))
-)
 
 const StreamCall = lazy(() =>
   import('@stream-io/video-react-sdk').then((m) => ({
@@ -87,25 +80,27 @@ type MeetingInvitation = {
 function Meetings() {
   const { getToken, userId } = useAuth()
 
+  // SHARED VIDEO CALL CONTEXT
+  const {
+    activeCall,
+    loadingVideo,
+    videoError,
+    clearVideoError,
+    joinRoom,
+    leaveCall: leaveSharedCall,
+  } = useVideoCall()
+
   // VIDEO CALL STATES
-
-  const [videoClient, setVideoClient] =
-    useState<StreamVideoClient | null>(null)
-
-  const [activeCall, setActiveCall] = useState<any>(null)
   const [roomId, setRoomId] = useState('')
-  const [joiningCall, setJoiningCall] = useState(false)
-  const [videoError, setVideoError] = useState('')
+  const [localVideoError, setLocalVideoError] = useState('')
 
   // MEETING STATES
-
   const [meetings, setMeetings] = useState<Meeting[]>([])
   const [loadingMeetings, setLoadingMeetings] = useState(true)
   const [meetingError, setMeetingError] = useState('')
   const [savingMeeting, setSavingMeeting] = useState(false)
 
   // INVITATION STATES
-
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
   const [selectedMembers, setSelectedMembers] = useState<number[]>([])
   const [invitations, setInvitations] = useState<MeetingInvitation[]>([])
@@ -116,7 +111,6 @@ function Meetings() {
   const [inviteMeetingId, setInviteMeetingId] = useState<number | null>(null)
 
   // FORM STATES
-
   const [showForm, setShowForm] = useState(false)
   const [editingMeetingId, setEditingMeetingId] = useState<number | null>(null)
   const [title, setTitle] = useState('')
@@ -409,106 +403,74 @@ function Meetings() {
 
   useEffect(() => {
     loadTeamMembers()
-  }, [getToken])
+  }, [getToken, userId])
 
   // ==========================================
-  // START OR JOIN STREAM VIDEO CALL
+  // START OR JOIN SHARED STREAM VIDEO CALL
   // ==========================================
 
   const startOrJoinCall = async (id: string) => {
     const cleanRoomId = id.trim()
 
     if (!cleanRoomId) {
-      setVideoError('Please enter a meeting room ID.')
+      setLocalVideoError('Please enter a meeting room ID.')
       return
     }
 
     if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanRoomId)) {
-      setVideoError(
+      setLocalVideoError(
         'Room ID can only contain letters, numbers, hyphens and underscores.'
       )
       return
     }
 
     if (activeCall) {
-      setVideoError(
+      setLocalVideoError(
         'Please leave your current call before joining another room.'
       )
       return
     }
 
-    setJoiningCall(true)
-    setVideoError('')
+    setLocalVideoError('')
+    clearVideoError()
 
     try {
-      const token = await getToken()
-
-      if (!token) {
-        throw new Error('Please sign in to start a video call.')
-      }
-
-      const response = await fetch(`${API}/video/token`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      })
-
-      const data = await response.json()
-
-      if (!response.ok || !data.success) {
-        throw new Error(
-          data.message || 'Could not connect to video service.'
-        )
-      }
-
-      const { StreamVideoClient } = await import('@stream-io/video-react-sdk')
-
-      const client = new StreamVideoClient({
-        apiKey: data.apiKey,
-        user: {
-          id: data.userId,
-        },
-        token: data.token,
-      })
-
-      const call = client.call('default', cleanRoomId)
-
-      await call.join({ create: true })
-
-      setVideoClient(client)
-      setActiveCall(call)
       setRoomId(cleanRoomId)
+      await joinRoom(cleanRoomId)
     } catch (error) {
-      setVideoError(
+      setLocalVideoError(
         error instanceof Error
           ? error.message
           : 'Unable to join video call.'
       )
-    } finally {
-      setJoiningCall(false)
     }
   }
 
   // ==========================================
-  // LEAVE VIDEO CALL
+  // LEAVE SHARED VIDEO CALL
   // ==========================================
 
   const leaveCall = async () => {
     try {
-      if (activeCall) {
-        await activeCall.leave()
-      }
-
-      if (videoClient) {
-        await videoClient.disconnectUser()
-      }
+      await leaveSharedCall()
     } catch (error) {
       console.error('Error leaving video call:', error)
     } finally {
-      setActiveCall(null)
-      setVideoClient(null)
       setRoomId('')
+      setLocalVideoError('')
+    }
+  }
+
+  // ==========================================
+  // COPY ROOM ID
+  // ==========================================
+
+  const copyRoomId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id)
+    } catch (error) {
+      console.error('Unable to copy room ID:', error)
+      setLocalVideoError('Could not copy the room ID.')
     }
   }
 
@@ -596,9 +558,17 @@ function Meetings() {
 
       await loadMeetings()
       resetMeetingForm()
-      setInvitationMessage(isEditing ? 'Meeting updated successfully.' : 'Meeting created successfully.')
+      setInvitationMessage(
+        isEditing
+          ? 'Meeting updated successfully.'
+          : 'Meeting created successfully.'
+      )
     } catch (error) {
-      setMeetingError(error instanceof Error ? error.message : 'Unable to save meeting.')
+      setMeetingError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save meeting.'
+      )
     } finally {
       setSavingMeeting(false)
     }
@@ -634,7 +604,11 @@ function Meetings() {
       await loadMeetings()
       setInvitationMessage(`Meeting status changed to ${status}.`)
     } catch (error) {
-      setMeetingError(error instanceof Error ? error.message : 'Unable to update meeting status.')
+      setMeetingError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to update meeting status.'
+      )
     }
   }
 
@@ -643,7 +617,9 @@ function Meetings() {
   // ==========================================
 
   const deleteMeeting = async (meeting: Meeting) => {
-    const confirmed = window.confirm(`Delete "${meeting.title}"? This action cannot be undone.`)
+    const confirmed = window.confirm(
+      `Delete "${meeting.title}"? This action cannot be undone.`
+    )
     if (!confirmed) return
 
     try {
@@ -671,7 +647,11 @@ function Meetings() {
       await loadMeetings()
       setInvitationMessage('Meeting deleted successfully.')
     } catch (error) {
-      setMeetingError(error instanceof Error ? error.message : 'Unable to delete meeting.')
+      setMeetingError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to delete meeting.'
+      )
     }
   }
 
@@ -684,7 +664,9 @@ function Meetings() {
   )
 
   const upcomingCount = meetings.filter(
-    (meeting) => meeting.status === 'Upcoming' || meeting.status === 'Scheduled'
+    (meeting) =>
+      meeting.status === 'Upcoming' ||
+      meeting.status === 'Scheduled'
   ).length
 
   const completedCount = meetings.filter(
@@ -735,9 +717,9 @@ function Meetings() {
 
       {/* VIDEO ERROR */}
 
-      {videoError && !activeCall && (
+      {(localVideoError || videoError) && !activeCall && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
-          {videoError}
+          {localVideoError || videoError}
         </div>
       )}
 
@@ -770,17 +752,17 @@ function Meetings() {
 
             <button
               type="button"
-              disabled={joiningCall}
+              disabled={loadingVideo}
               onClick={() => startOrJoinCall(roomId)}
               className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
             >
               <Phone size={18} />
-              {joiningCall ? 'Connecting...' : 'Join Room'}
+              {loadingVideo ? 'Connecting...' : 'Join Room'}
             </button>
 
             <button
               type="button"
-              disabled={joiningCall}
+              disabled={loadingVideo}
               onClick={() => {
                 const newRoomId = `collabai-${Date.now().toString(36)}`
                 setRoomId(newRoomId)
@@ -797,7 +779,7 @@ function Meetings() {
 
       {/* ACTIVE VIDEO CALL */}
 
-      {activeCall && videoClient && (
+      {activeCall && (
         <div className="rounded-2xl overflow-hidden border border-violet-500/30 bg-[#171225]">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 p-4 border-b border-white/10">
             <div>
@@ -812,9 +794,7 @@ function Meetings() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  navigator.clipboard.writeText(roomId)
-                }}
+                onClick={() => copyRoomId(roomId)}
                 className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm"
               >
                 <Copy size={16} />
@@ -840,16 +820,14 @@ function Meetings() {
                 </div>
               }
             >
-              <StreamVideo client={videoClient}>
-                <StreamCall call={activeCall}>
-                  <StreamTheme>
-                    <div className="min-h-[350px]">
-                      <SpeakerLayout />
-                    </div>
-                    <CallControls />
-                  </StreamTheme>
-                </StreamCall>
-              </StreamVideo>
+              <StreamCall call={activeCall}>
+                <StreamTheme>
+                  <div className="min-h-[350px]">
+                    <SpeakerLayout />
+                  </div>
+                  <CallControls />
+                </StreamTheme>
+              </StreamCall>
             </Suspense>
           </div>
         </div>
@@ -1002,13 +980,14 @@ function Meetings() {
                     invitation.meeting_status !== 'Cancelled' && (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setRoomId(invitation.room_id)
                           startOrJoinCall(invitation.room_id)
-                        }
-                        disabled={joiningCall || Boolean(activeCall)}
+                        }}
+                        disabled={loadingVideo || Boolean(activeCall)}
                         className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-sm"
                       >
-                        {joiningCall ? 'Connecting...' : 'Join Meeting'}
+                        {loadingVideo ? 'Connecting...' : 'Join Meeting'}
                       </button>
                     )}
                 </div>
@@ -1028,7 +1007,9 @@ function Meetings() {
                 {editingMeetingId !== null ? 'Edit Meeting' : 'Schedule New Meeting'}
               </h3>
               <p className="text-sm text-gray-400 mt-1">
-                {editingMeetingId !== null ? 'Update the meeting details below.' : 'Add your meeting details.'}
+                {editingMeetingId !== null
+                  ? 'Update the meeting details below.'
+                  : 'Add your meeting details.'}
               </p>
             </div>
 
@@ -1211,9 +1192,7 @@ function Meetings() {
 
                       <button
                         type="button"
-                        onClick={() => {
-                          navigator.clipboard.writeText(meeting.room_id)
-                        }}
+                        onClick={() => copyRoomId(meeting.room_id)}
                         className="text-xs text-violet-300 hover:text-violet-200 mt-2"
                       >
                         <Copy size={12} className="inline mr-1" />
@@ -1223,7 +1202,8 @@ function Meetings() {
                   </div>
 
                   <div className="flex items-center gap-3 flex-wrap">
-                    {(meeting.status === 'Upcoming' || meeting.status === 'Scheduled') && (
+                    {(meeting.status === 'Upcoming' ||
+                      meeting.status === 'Scheduled') && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1260,11 +1240,19 @@ function Meetings() {
 
                     <select
                       aria-label={`Change status for ${meeting.title}`}
-                      value={meeting.status === 'Upcoming' ? 'Scheduled' : meeting.status}
+                      value={
+                        meeting.status === 'Upcoming'
+                          ? 'Scheduled'
+                          : meeting.status
+                      }
                       onChange={(e) =>
                         updateMeetingStatus(
                           meeting.id,
-                          e.target.value as 'Scheduled' | 'Live' | 'Completed' | 'Cancelled'
+                          e.target.value as
+                            | 'Scheduled'
+                            | 'Live'
+                            | 'Completed'
+                            | 'Cancelled'
                         )
                       }
                       className="px-2 py-2 rounded-lg bg-[#0b0814] border border-white/10 text-xs text-gray-200 outline-none focus:border-violet-500"
@@ -1293,14 +1281,14 @@ function Meetings() {
                       <Trash2 size={16} />
                     </button>
 
-                    {(meeting.status === 'Upcoming' || meeting.status === 'Scheduled' || meeting.status === 'Live') && (
+                    {(meeting.status === 'Upcoming' ||
+                      meeting.status === 'Scheduled' ||
+                      meeting.status === 'Live') && (
                       <button
                         type="button"
                         title="Start or join this meeting's video room"
-                        onClick={() =>
-                          startOrJoinCall(meeting.room_id)
-                        }
-                        disabled={joiningCall || Boolean(activeCall)}
+                        onClick={() => startOrJoinCall(meeting.room_id)}
+                        disabled={loadingVideo || Boolean(activeCall)}
                         className="p-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 disabled:opacity-50"
                       >
                         <ArrowUpRight size={18} />
