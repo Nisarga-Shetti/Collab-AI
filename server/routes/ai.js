@@ -103,4 +103,92 @@ Never claim to have accessed project or team data unless it was provided.
     }
 });
 
+
+// AI Meeting Minutes endpoint
+router.post('/meeting-minutes', async (req, res) => {
+    try {
+        const { transcript } = req.body;
+
+        if (!process.env.GEMINI_API_KEY) {
+            return res.status(503).json({
+                success: false,
+                message: 'Gemini API key is not configured.'
+            });
+        }
+
+        if (
+            !transcript ||
+            typeof transcript !== 'string' ||
+            !transcript.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide meeting notes or a transcript.'
+            });
+        }
+
+        if (transcript.length > 30000) {
+            return res.status(400).json({
+                success: false,
+                message: 'Meeting transcript is too long. Please shorten it.'
+            });
+        }
+
+        const ai = new GoogleGenAI({
+            apiKey: process.env.GEMINI_API_KEY
+        });
+
+        const prompt = `
+You are CollabAI's professional AI Meeting Minutes Assistant.
+
+Analyze the following meeting transcript and generate clear, structured meeting minutes.
+
+Use exactly these sections:
+
+# Meeting Summary
+Provide a concise summary of the meeting.
+
+# Key Discussion Points
+List the important topics discussed.
+
+# Decisions Made
+List decisions explicitly made during the meeting.
+
+# Action Items
+List tasks or follow-up actions. Include the responsible person and deadline only when explicitly mentioned.
+
+# Unresolved Questions
+List questions or issues that remain unresolved.
+
+Important rules:
+- Use only information provided in the transcript.
+- Never invent names, decisions, deadlines, or action items.
+- If a section has no available information, write "Not specified".
+- Keep the minutes professional, readable, and concise.
+
+MEETING TRANSCRIPT:
+${transcript.trim()}
+`;
+
+        const response = await ai.models.generateContent({
+            model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+            contents: prompt
+        });
+
+        return res.json({
+            success: true,
+            minutes: response.text
+        });
+
+    } catch (error) {
+        console.error('AI Meeting Minutes error:', error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to generate meeting minutes. Please try again.'
+        });
+    }
+});
+
+
 module.exports = router;

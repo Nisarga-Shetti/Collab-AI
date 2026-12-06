@@ -89,21 +89,8 @@ const avatarColors = [
   'bg-orange-600',
 ]
 
-// Format message timestamps
-function formatTime(value?: Date | string | number) {
-  if (!value) return ''
-
-  const date = new Date(value)
-
-  if (Number.isNaN(date.getTime())) return ''
-
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-function toTimestampMs(value?: Date | string | number) {
+// Convert Stream nanoseconds, seconds, milliseconds or dates to milliseconds.
+function toTimestampMs(value: unknown): number {
   if (value === undefined || value === null || value === '') {
     return NaN
   }
@@ -126,42 +113,30 @@ function toTimestampMs(value?: Date | string | number) {
     return numericValue
   }
 
-  return new Date(value).getTime()
+  return new Date(String(value)).getTime()
 }
 
-// Format last-seen timestamps
+// Format message timestamps.
+function formatTime(value?: Date | string | number) {
+  const milliseconds = toTimestampMs(value)
 
+  if (!Number.isFinite(milliseconds)) return ''
+
+  return new Date(milliseconds).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+// Format last-seen timestamps.
 function formatLastSeen(value?: Date | string | number) {
-  if (value === undefined || value === null || value === '') {
+  const milliseconds = toTimestampMs(value)
+
+  if (!Number.isFinite(milliseconds)) {
     return 'Last seen unavailable'
   }
 
-  let date: Date
-
-  if (value instanceof Date) {
-    date = value
-  } else {
-    const numericValue = Number(value)
-
-    if (Number.isFinite(numericValue)) {
-      // Convert nanoseconds or seconds to milliseconds
-      const milliseconds =
-        numericValue > 100000000000000
-          ? numericValue / 1000000
-          : numericValue < 100000000000
-            ? numericValue * 1000
-            : numericValue
-
-      date = new Date(milliseconds)
-    } else {
-      date = new Date(value)
-    }
-  }
-
-  if (Number.isNaN(date.getTime())) {
-    return 'Last seen unavailable'
-  }
-
+  const date = new Date(milliseconds)
   const now = new Date()
 
   const time = date.toLocaleTimeString([], {
@@ -197,26 +172,37 @@ function getInitials(name: string) {
 
 function mapMessages(
   messages: NonNullable<Channel['messagePaginator']['items']>,
-  currentUserId: string
+  currentUserId: string,
+  otherUserReadTime: number
 ): ChatMessage[] {
-  return messages.map((msg) => ({
-    id: msg.id || String(msg.created_at),
-    text: msg.text || '',
-    time: formatTime(msg.created_at),
-    own: msg.user?.id === currentUserId,
-    seen: false,
-    createdAt: msg.created_at,
-    attachments: (msg.attachments || [])
-      .map((attachment) => ({
-        type:
-          attachment.type === 'image'
-            ? 'image' as const
-            : 'file' as const,
-        url: attachment.image_url || attachment.asset_url || '',
-        name: attachment.title || 'Attachment',
-      }))
-      .filter((attachment) => Boolean(attachment.url)),
-  }))
+  return messages.map((msg) => {
+    const own = msg.user?.id === currentUserId
+    const createdAt = msg.created_at
+    const messageTime = toTimestampMs(createdAt)
+
+    return {
+      id: msg.id || String(createdAt),
+      text: msg.text || '',
+      time: formatTime(createdAt),
+      own,
+      seen:
+        own &&
+        Number.isFinite(messageTime) &&
+        Number.isFinite(otherUserReadTime) &&
+        messageTime <= otherUserReadTime,
+      createdAt,
+      attachments: (msg.attachments || [])
+        .map((attachment) => ({
+          type:
+            attachment.type === 'image'
+              ? 'image' as const
+              : 'file' as const,
+          url: attachment.image_url || attachment.asset_url || '',
+          name: attachment.title || 'Attachment',
+        }))
+        .filter((attachment) => Boolean(attachment.url)),
+    }
+  })
 }
 
 function Messages() {
@@ -254,7 +240,7 @@ function Messages() {
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // Load authenticated user and Stream Chat conversations
+  // Load authenticated user and Stream Chat conversations.
   useEffect(() => {
     let cancelled = false
     let connectedClient: StreamChat | null = null
@@ -359,15 +345,13 @@ function Messages() {
               }
             )
 
-            // Watch channel with presence enabled
+            // Watch channel with presence enabled.
             await channel.watch({ presence: true })
 
             if (cancelled) return
 
-            // Listen for online/offline changes
+            // Listen for online/offline changes.
             channel.on('user.presence.changed', (event) => {
-              console.log('PRESENCE EVENT:', event.user)
-              
               if (!event.user || event.user.id !== contact.id) return
 
               setChats((currentChats) =>
@@ -385,13 +369,17 @@ function Messages() {
               )
             })
 
-            // Listen for read receipts
+            // Listen for read receipts.
+            // Stream updates channel.state.read before notifying listeners.
             channel.on('message.read', (event) => {
-              if (event.user?.id === userId) return
+              const readerId = event.user?.id
 
-              const lastReadAt = event.last_read
+              if (!readerId || readerId === userId) return
 
-              if (!lastReadAt) return
+              const readState = channel.state.read[readerId]
+              const readTime = toTimestampMs(readState?.last_read)
+
+              if (!Number.isFinite(readTime)) return
 
               setChats((currentChats) =>
                 currentChats.map((chat) =>
@@ -401,8 +389,9 @@ function Messages() {
                         messages: chat.messages.map((msg) => {
                           if (!msg.own || !msg.createdAt) return msg
 
-                          const messageTime = new Date(msg.createdAt).getTime()
-                          const readTime = new Date(lastReadAt).getTime()
+                          const messageTime = toTimestampMs(msg.createdAt)
+
+                          if (!Number.isFinite(messageTime)) return msg
 
                           return {
                             ...msg,
@@ -415,7 +404,7 @@ function Messages() {
               )
             })
 
-            // Listen for incoming messages
+            // Listen for incoming messages.
             channel.on('message.new', (event) => {
               const incoming = event.message
 
@@ -472,7 +461,7 @@ function Messages() {
 
             channelsRef.current.set(contact.id, channel)
 
-            // Read initial presence from channel members
+            // Read initial presence from channel members.
             const contactMember = Object.values(
               channel.state.members
             ).find((member) => member.user?.id === contact.id)
@@ -485,16 +474,17 @@ function Messages() {
               ? ''
               : formatLastSeen(contactMember?.user?.last_active)
 
-              console.log('PRESENCE CHECK:', {
-              contact: contact.name,
-              online: contactMember?.user?.online,
-              last_active: contactMember?.user?.last_active,
-              user: contactMember?.user,
-            })
+            // Read the other user's initial read state.
+            const initialReadState = channel.state.read[contact.id]
+            const initialReadTime = toTimestampMs(
+              initialReadState?.last_read
+            )
 
+            // Map existing messages and their initial seen status.
             const messages = mapMessages(
               channel.messagePaginator.items ?? [],
-              userId
+              userId,
+              initialReadTime
             )
 
             const latestMessage = messages[messages.length - 1]
@@ -563,7 +553,7 @@ function Messages() {
     (chat) => chat.id === activeChat
   )
 
-  // Scroll to the latest message
+  // Scroll to the latest message.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: 'smooth',
@@ -571,7 +561,7 @@ function Messages() {
     })
   }, [selectedChat?.messages.length, activeChat])
 
-  // Send a text message
+  // Send a text message.
   const sendMessage = async () => {
     const trimmed = message.trim()
 
@@ -599,7 +589,7 @@ function Messages() {
       const newMessage: ChatMessage = {
         id: sentMessage.id || String(Date.now()),
         text: sentMessage.text || trimmed,
-        time: formatTime(new Date()),
+        time: formatTime(sentMessage.created_at),
         own: true,
         seen: false,
         createdAt: sentMessage.created_at,
@@ -634,7 +624,7 @@ function Messages() {
     }
   }
 
-  // Upload and send photos or files
+  // Upload and send photos or files.
   const sendAttachments = async () => {
     if (
       !activeChat ||
@@ -711,7 +701,7 @@ function Messages() {
       const newMessage: ChatMessage = {
         id: sent.id || String(Date.now()),
         text: sent.text || '',
-        time: formatTime(new Date()),
+        time: formatTime(sent.created_at),
         own: true,
         seen: false,
         createdAt: sent.created_at,
@@ -760,8 +750,8 @@ function Messages() {
       setUploadingFiles(false)
     }
   }
-  
-  // Delete your own message
+
+  // Delete your own message.
   const deleteMessage = async (
     messageId: string,
     messageUserId: string
@@ -806,8 +796,8 @@ function Messages() {
       setError('Could not delete message. Please try again.')
     }
   }
-  
-  // Start a direct voice or video call
+
+  // Start a direct voice or video call.
   const startCall = async (mode: CallMode) => {
     if (!selectedChat || calling || loadingVideo || activeCall) return
 
@@ -835,7 +825,7 @@ function Messages() {
     }
   }
 
-  // Leave the active call
+  // Leave the active call.
   const endCall = async () => {
     try {
       await leaveCall()
@@ -869,6 +859,7 @@ function Messages() {
               <button
                 className="p-2 rounded-lg bg-violet-600 hover:bg-violet-500"
                 title="Conversations"
+                type="button"
               >
                 <Plus size={19} />
               </button>
@@ -923,6 +914,7 @@ function Messages() {
                     ? 'bg-violet-600/20 border border-violet-500/30'
                     : 'hover:bg-white/5 border border-transparent'
                 }`}
+                type="button"
               >
                 {/* Avatar and online indicator */}
                 <div className="relative shrink-0">
@@ -1027,6 +1019,7 @@ function Messages() {
                     disabled={calling || loadingVideo || Boolean(activeCall)}
                     className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-40"
                     title="Start voice call"
+                    type="button"
                   >
                     {calling && callMode === 'voice' ? (
                       <Loader2 size={18} className="animate-spin" />
@@ -1040,6 +1033,7 @@ function Messages() {
                     disabled={calling || loadingVideo || Boolean(activeCall)}
                     className="p-2 rounded-lg hover:bg-white/5 disabled:opacity-40"
                     title="Start video call"
+                    type="button"
                   >
                     {calling && callMode === 'video' ? (
                       <Loader2 size={19} className="animate-spin" />
@@ -1051,6 +1045,7 @@ function Messages() {
                   <button
                     className="p-2 rounded-lg hover:bg-white/5"
                     title="More options"
+                    type="button"
                   >
                     <MoreVertical size={19} />
                   </button>
@@ -1120,7 +1115,8 @@ function Messages() {
                           )}
                         </div>
                       ))}
-                      
+
+                      {/* Message time, read receipt and delete button */}
                       <div className="flex items-center gap-2 mt-1 px-1">
                         <span className="text-[10px] text-gray-500">
                           {msg.time}
@@ -1135,7 +1131,9 @@ function Messages() {
                             </span>
 
                             <button
-                              onClick={() => void deleteMessage(msg.id, userId || '')}
+                              onClick={() =>
+                                void deleteMessage(msg.id, userId || '')
+                              }
                               className="text-gray-500 hover:text-red-400 transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
                               title="Delete message"
                               type="button"
@@ -1212,6 +1210,7 @@ function Messages() {
                           className="text-red-400 hover:text-red-300"
                           title="Remove attachment"
                           disabled={uploadingFiles}
+                          type="button"
                         >
                           ×
                         </button>
@@ -1228,6 +1227,7 @@ function Messages() {
                     disabled={uploadingFiles || sending}
                     className="p-2 text-gray-400 hover:text-violet-300 disabled:opacity-40"
                     title="Attach files or photos"
+                    type="button"
                   >
                     <Paperclip size={19} />
                   </button>
@@ -1299,6 +1299,7 @@ function Messages() {
                     }
                     className="p-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
                     title="Send message"
+                    type="button"
                   >
                     {uploadingFiles || sending ? (
                       <Loader2
@@ -1357,6 +1358,7 @@ function Messages() {
               <button
                 onClick={() => void endCall()}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition"
+                type="button"
               >
                 <PhoneOff size={17} />
                 End call

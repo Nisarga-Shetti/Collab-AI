@@ -120,6 +120,12 @@ function Meetings() {
   const [participants, setParticipants] = useState('')
   const [search, setSearch] = useState('')
 
+  // AI MEETING MINUTES STATES
+  const [transcript, setTranscript] = useState('')
+  const [meetingMinutes, setMeetingMinutes] = useState('')
+  const [generatingMinutes, setGeneratingMinutes] = useState(false)
+  const [minutesError, setMinutesError] = useState('')
+
   // ==========================================
   // FORMAT DATABASE MEETING
   // ==========================================
@@ -655,6 +661,53 @@ function Meetings() {
     }
   }
 
+  // GENERATE AI MEETING MINUTES
+  const generateMeetingMinutes = async () => {
+    if (!transcript.trim()) {
+      setMinutesError('Please enter meeting notes or a transcript.')
+      return
+    }
+
+    try {
+      setGeneratingMinutes(true)
+      setMinutesError('')
+      setMeetingMinutes('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to generate meeting minutes.')
+      }
+
+      const response = await fetch(`${API}/ai/meeting-minutes`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          transcript: transcript.trim(),
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to generate meeting minutes.')
+      }
+
+      setMeetingMinutes(data.minutes || 'No meeting minutes were returned.')
+    } catch (error) {
+      setMinutesError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to generate meeting minutes.'
+      )
+    } finally {
+      setGeneratingMinutes(false)
+    }
+  }
+
   // ==========================================
   // FILTER AND STATISTICS
   // ==========================================
@@ -867,6 +920,50 @@ function Meetings() {
         </div>
       </div>
 
+      {/* AI MEETING MINUTES */}
+      <div className="rounded-2xl border border-purple-500/20 bg-[#171225] p-6 space-y-5">
+        <div>
+          <h2 className="text-xl font-semibold text-white">
+            ✨ AI Meeting Minutes
+          </h2>
+          <p className="text-sm text-gray-400 mt-1">
+            Paste meeting notes or a transcript to generate structured meeting minutes.
+          </p>
+        </div>
+
+        <textarea
+          value={transcript}
+          onChange={(e) => setTranscript(e.target.value)}
+          placeholder="Paste your meeting transcript here..."
+          rows={6}
+          className="w-full rounded-xl border border-purple-500/20 bg-[#0b0814] p-4 text-sm text-white placeholder-gray-500 outline-none focus:border-purple-500 resize-y"
+        />
+
+        <button
+          type="button"
+          onClick={generateMeetingMinutes}
+          disabled={generatingMinutes || !transcript.trim()}
+          className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {generatingMinutes ? 'Generating Minutes...' : '✨ Generate Meeting Minutes'}
+        </button>
+
+        {minutesError && (
+          <p className="text-sm text-red-400">{minutesError}</p>
+        )}
+
+        {meetingMinutes && (
+          <div className="rounded-xl border border-purple-500/20 bg-[#0b0814] p-5">
+            <h3 className="text-lg font-semibold text-white mb-4">
+              Generated Meeting Minutes
+            </h3>
+            <div className="whitespace-pre-wrap text-sm leading-7 text-gray-300">
+              {meetingMinutes}
+            </div>
+          </div>
+        )}
+      </div>
+      
       {/* INVITATION FEEDBACK */}
 
       {invitationError && (
