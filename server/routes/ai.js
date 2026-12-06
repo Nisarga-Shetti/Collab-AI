@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 const { GoogleGenAI } = require('@google/genai');
@@ -190,5 +189,103 @@ ${transcript.trim()}
     }
 });
 
+
+// AI ACTION ITEM EXTRACTION endpoint
+router.post('/extract-action-items', async (req, res) => {
+    try {
+        const { transcript } = req.body;
+
+        if (!process.env.GEMINI_API_KEY) {
+            return res.status(503).json({
+                success: false,
+                message: 'Gemini API key is not configured.'
+            });
+        }
+
+        if (
+            !transcript ||
+            typeof transcript !== 'string' ||
+            !transcript.trim()
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide a meeting transcript.'
+            });
+        }
+
+        if (transcript.length > 30000) {
+            return res.status(400).json({
+                success: false,
+                message: 'Transcript is too long. Please shorten it.'
+            });
+        }
+
+        const ai = new GoogleGenAI({
+            apiKey: process.env.GEMINI_API_KEY
+        });
+
+        const prompt = `
+You are CollabAI's AI Task Extraction Assistant.
+
+Extract actionable tasks from this meeting transcript.
+
+Return ONLY valid JSON in this exact structure:
+
+{
+  "actionItems": [
+    {
+      "title": "Short task title",
+      "description": "Task details",
+      "assignee": "Person's name or Not assigned",
+      "deadline": "YYYY-MM-DD or null",
+      "priority": "High, Medium, or Low"
+    }
+  ]
+}
+
+Rules:
+- Extract only explicitly discussed tasks or follow-up actions.
+- Never invent task titles, people, or deadlines.
+- Use null when no deadline is specified.
+- Use "Not assigned" when no responsible person is mentioned.
+- Choose priority based on explicit urgency. Otherwise use "Medium".
+- If there are no action items, return an empty array.
+- Do not include Markdown or explanations.
+
+MEETING TRANSCRIPT:
+${transcript.trim()}
+`;
+
+        const response = await ai.models.generateContent({
+            model: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+            contents: prompt
+        });
+
+        const rawText = response.text || '';
+        const jsonText = rawText
+            .replace(/```json/gi, '')
+            .replace(/```/g, '')
+            .trim();
+
+        const result = JSON.parse(jsonText);
+
+        if (!Array.isArray(result.actionItems)) {
+            throw new Error('Invalid action items response.');
+        }
+
+        return res.json({
+            success: true,
+            actionItems: result.actionItems
+        });
+
+    } catch (error) {
+        console.error('AI Action Item Extraction error:', error.message);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Unable to extract action items. Please try again.'
+        });
+    }
+});
 
 module.exports = router;

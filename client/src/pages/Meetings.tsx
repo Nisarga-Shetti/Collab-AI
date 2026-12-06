@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   Phone,
   Copy,
+  Download,
   LogOut,
   Pencil,
   Trash2,
@@ -708,6 +709,35 @@ function Meetings() {
     }
   }
 
+  // COPY GENERATED MEETING MINUTES
+  const copyMeetingMinutes = async () => {
+    try {
+      await navigator.clipboard.writeText(meetingMinutes)
+      setInvitationMessage('Meeting minutes copied successfully.')
+    } catch {
+      setMinutesError('Unable to copy meeting minutes.')
+    }
+  }
+
+  // DOWNLOAD GENERATED MEETING MINUTES
+  const downloadMeetingMinutes = () => {
+    const blob = new Blob([meetingMinutes], {
+      type: 'text/plain;charset=utf-8',
+    })
+
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+
+    link.href = url
+    link.download = 'CollabAI-Meeting-Minutes.txt'
+
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+
+    URL.revokeObjectURL(url)
+  }
+
   // ==========================================
   // FILTER AND STATISTICS
   // ==========================================
@@ -957,13 +987,34 @@ function Meetings() {
             <h3 className="text-lg font-semibold text-white mb-4">
               Generated Meeting Minutes
             </h3>
+
+            <div className="flex flex-wrap gap-3 mb-4">
+              <button
+                type="button"
+                onClick={copyMeetingMinutes}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-sm text-white"
+              >
+                <Copy size={16} />
+                Copy Minutes
+              </button>
+
+              <button
+                type="button"
+                onClick={downloadMeetingMinutes}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm text-white"
+              >
+                <Download size={16} />
+                Download Minutes
+              </button>
+            </div>
+            
             <div className="whitespace-pre-wrap text-sm leading-7 text-gray-300">
               {meetingMinutes}
             </div>
           </div>
         )}
       </div>
-      
+
       {/* INVITATION FEEDBACK */}
 
       {invitationError && (
