@@ -280,6 +280,87 @@ function Meetings() {
     }
   }
 
+  const loadAttendance = async (meetingId: number) => {
+  setAttendanceMeetingId(meetingId)
+  setLoadingAttendance(true)
+  setAttendanceError('')
+  setAttendanceMessage('')
+
+  try {
+    const token = await getToken()
+
+    const response = await fetch(
+      `${API}/meetings/${meetingId}/attendance`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    )
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(data.message || 'Failed to load attendance')
+    }
+
+    setAttendanceRecords(data.attendance || [])
+  } catch (error) {
+    setAttendanceError(
+      error instanceof Error
+        ? error.message
+        : 'Failed to load attendance'
+    )
+  } finally {
+    setLoadingAttendance(false)
+  }
+}
+
+const updateAttendance = async (
+  meetingId: number,
+  participantId: number,
+  status: 'Present' | 'Absent' | 'Late'
+) => {
+  setUpdatingAttendanceId(participantId)
+  setAttendanceError('')
+  setAttendanceMessage('')
+
+  try {
+    const token = await getToken()
+
+    const response = await fetch(
+      `${API}/meetings/${meetingId}/attendance/${participantId}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          attendance_status: status,
+        }),
+      }
+    )
+
+    const data = await response.json()
+
+    if (!response.ok) {
+      throw new Error(data.message || 'Failed to update attendance')
+    }
+
+    await loadAttendance(meetingId)
+    setAttendanceMessage('Attendance updated successfully!')
+  } catch (error) {
+    setAttendanceError(
+      error instanceof Error
+        ? error.message
+        : 'Failed to update attendance'
+    )
+  } finally {
+    setUpdatingAttendanceId(null)
+  }
+}
+
   // ==========================================
   // LOAD ACCEPTED TEAM MEMBERS
   // ==========================================
