@@ -658,6 +658,144 @@ router.patch('/invitations/:id/respond', (req, res) => {
 });
 
 // ==========================================
+// START MEETING SECURELY
+// ==========================================
+
+router.post('/:id/start', (req, res) => {
+    const meetingId = Number(req.params.id);
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    const sql = `
+        SELECT id, title, room_id, status, scheduled_at,
+               (scheduled_at <= NOW()) AS time_reached
+        FROM meetings
+        WHERE id = ? AND owner_user_id = ?
+    `;
+
+    db.query(sql, [meetingId, req.userId], async (err, rows) => {
+        if (err) {
+            console.error('START MEETING CHECK ERROR:', err.message);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify meeting'
+            });
+        }
+
+        if (rows.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'Meeting not found'
+            });
+        }
+
+        const meeting = rows[0];
+
+        if (meeting.status !== 'Scheduled') {
+            return res.status(403).json({
+                success: false,
+                message: 'Only scheduled meetings can be started'
+            });
+        }
+
+        if (!meeting.time_reached) {
+            return res.status(403).json({
+                success: false,
+                message: 'You cannot start the meeting before its scheduled time'
+            });
+        }
+
+        db.query(
+            `SELECT user_id
+             FROM meeting_participants
+             WHERE meeting_id = ?
+             AND owner_user_id = ?
+             AND invitation_status = 'Accepted'
+             AND user_id IS NOT NULL`,
+            [meetingId, req.userId],
+            async (memberErr, members) => {
+                if (memberErr) {
+                    console.error('GET MEETING MEMBERS ERROR:', memberErr.message);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not load meeting members'
+                    });
+                }
+
+                try {
+                    const callMembers = [
+                        { user_id: req.userId, role: 'call_member' },
+                        ...members.map(member => ({
+                            user_id: member.user_id,
+                            role: 'call_member'
+                        }))
+                    ];
+
+                    const call = streamClient.video.call(
+                        'collabai_meeting',
+                        meeting.room_id
+                    );
+
+                    await call.getOrCreate({
+                        data: {
+                            created_by_id: req.userId,
+                            members: callMembers
+                        }
+                    });
+
+                    db.query(
+                        `UPDATE meetings
+                         SET status = 'Live'
+                         WHERE id = ?
+                         AND owner_user_id = ?
+                         AND status = 'Scheduled'
+                         AND scheduled_at <= NOW()`,
+                        [meetingId, req.userId],
+                        (updateErr, result) => {
+                            if (updateErr) {
+                                console.error('START MEETING UPDATE ERROR:', updateErr.message);
+
+                                return res.status(500).json({
+                                    success: false,
+                                    message: 'Could not start meeting'
+                                });
+                            }
+
+                            if (result.affectedRows === 0) {
+                                return res.status(409).json({
+                                    success: false,
+                                    message: 'Meeting status changed. Please refresh.'
+                                });
+                            }
+
+                            res.json({
+                                success: true,
+                                message: 'Meeting started successfully',
+                                room_id: meeting.room_id
+                            });
+                        }
+                    );
+                } catch (streamError) {
+                    console.error('STREAM START MEETING ERROR:', streamError.message);
+
+                    res.status(500).json({
+                        success: false,
+                        message: 'Could not create the secure meeting room'
+                    });
+                }
+            }
+        );
+    });
+});
+
+// ==========================================
 // UPDATE MEETING STATUS
 // ==========================================
 
