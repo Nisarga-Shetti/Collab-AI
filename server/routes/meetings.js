@@ -848,6 +848,94 @@ router.patch('/:id/status', (req, res) => {
 });
 
 // ==========================================
+// SECURE MEETING ACCESS
+// ==========================================
+
+router.post('/:id/join', (req, res) => {
+    const meetingId = Number(req.params.id);
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    const sql = `
+        SELECT
+            m.id,
+            m.room_id,
+            m.status,
+            m.scheduled_at,
+            CASE
+                WHEN m.owner_user_id = ? THEN 1
+                ELSE 0
+            END AS is_organizer,
+            CASE
+                WHEN mp.user_id IS NOT NULL THEN 1
+                ELSE 0
+            END AS is_accepted
+        FROM meetings m
+        LEFT JOIN meeting_participants mp
+            ON mp.meeting_id = m.id
+            AND mp.user_id = ?
+            AND mp.invitation_status = 'Accepted'
+        WHERE m.id = ?
+    `;
+
+    db.query(
+        sql,
+        [req.userId, req.userId, meetingId],
+        (err, rows) => {
+            if (err) {
+                console.error('JOIN MEETING CHECK ERROR:', err.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not verify meeting access'
+                });
+            }
+
+            if (rows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Meeting not found'
+                });
+            }
+
+            const meeting = rows[0];
+
+            if (!meeting.is_organizer && !meeting.is_accepted) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'You are not authorized to join this meeting'
+                });
+            }
+
+            if (meeting.status !== 'Live') {
+                return res.status(403).json({
+                    success: false,
+                    message: 'This meeting is not currently Live'
+                });
+            }
+
+            if (new Date(meeting.scheduled_at).getTime() > Date.now()) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'The scheduled meeting time has not arrived'
+                });
+            }
+
+            res.json({
+                success: true,
+                message: 'Meeting access approved',
+                room_id: meeting.room_id
+            });
+        }
+    );
+});
+
+// ==========================================
 // GET MEETING ATTENDANCE
 // ==========================================
 
