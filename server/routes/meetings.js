@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 
@@ -129,7 +128,7 @@ router.post('/', (req, res) => {
         participant_count
     } = req.body;
 
-    if (!title || !title.trim()) {
+    if (typeof title !== 'string' || !title.trim()) {
         return res.status(400).json({
             success: false,
             message: 'Meeting title is required'
@@ -361,13 +360,152 @@ router.post('/:id/invitations', (req, res) => {
 });
 
 // ==========================================
+// GET SAVED MEETING MINUTES
+// ==========================================
+
+router.get('/:id/minutes', (req, res) => {
+    const meetingId = Number(req.params.id);
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    const sql = `
+        SELECT id, title, meeting_minutes
+        FROM meetings
+        WHERE id = ? AND owner_user_id = ?
+    `;
+
+    db.query(sql, [meetingId, req.userId], (err, results) => {
+        if (err) {
+            console.error('GET MEETING MINUTES ERROR:', err.message);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Could not retrieve meeting minutes'
+            });
+        }
+
+        if (results.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'Meeting not found'
+            });
+        }
+
+        res.json({
+            success: true,
+            meeting: results[0]
+        });
+    });
+});
+
+// ==========================================
+// SAVE MEETING MINUTES
+// ==========================================
+
+router.put('/:id/minutes', (req, res) => {
+    const meetingId = Number(req.params.id);
+    const { meeting_minutes } = req.body;
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    if (
+        typeof meeting_minutes !== 'string' ||
+        !meeting_minutes.trim()
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: 'Meeting minutes cannot be empty'
+        });
+    }
+
+    if (meeting_minutes.length > 100000) {
+        return res.status(400).json({
+            success: false,
+            message: 'Meeting minutes are too long'
+        });
+    }
+
+    const sql = `
+        UPDATE meetings
+        SET meeting_minutes = ?
+        WHERE id = ? AND owner_user_id = ?
+    `;
+
+    db.query(
+        sql,
+        [meeting_minutes.trim(), meetingId, req.userId],
+        (err, result) => {
+            if (err) {
+                console.error('SAVE MEETING MINUTES ERROR:', err.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not save meeting minutes'
+                });
+            }
+
+            // Check existence separately because MySQL may report
+            // zero affected rows when the minutes are unchanged.
+            if (result.affectedRows === 0) {
+                return db.query(
+                    'SELECT id FROM meetings WHERE id = ? AND owner_user_id = ?',
+                    [meetingId, req.userId],
+                    (checkErr, rows) => {
+                        if (checkErr) {
+                            console.error('VERIFY MEETING ERROR:', checkErr.message);
+
+                            return res.status(500).json({
+                                success: false,
+                                message: 'Could not verify meeting'
+                            });
+                        }
+
+                        if (rows.length === 0) {
+                            return res.status(404).json({
+                                success: false,
+                                message: 'Meeting not found'
+                            });
+                        }
+
+                        return res.json({
+                            success: true,
+                            message: 'Meeting minutes saved successfully'
+                        });
+                    }
+                );
+            }
+
+            res.json({
+                success: true,
+                message: 'Meeting minutes saved successfully'
+            });
+        }
+    );
+});
+
+// ==========================================
 // UPDATE MEETING
 // ==========================================
 
 router.put('/:id', (req, res) => {
     const { title, description, scheduled_at, participant_count } = req.body;
 
-    if (!title || !title.trim() || !scheduled_at || isNaN(Date.parse(scheduled_at))) {
+    if (
+        typeof title !== 'string' ||
+        !title.trim() ||
+        !scheduled_at ||
+        isNaN(Date.parse(scheduled_at))
+    ) {
         return res.status(400).json({
             success: false,
             message: 'Valid meeting title and date are required'

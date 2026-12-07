@@ -78,6 +78,11 @@ type MeetingInvitation = {
   organizer_name: string
 }
 
+type Project = {
+  id: number
+  name: string
+}
+
 function Meetings() {
   const { getToken, userId } = useAuth()
 
@@ -126,6 +131,24 @@ function Meetings() {
   const [meetingMinutes, setMeetingMinutes] = useState('')
   const [generatingMinutes, setGeneratingMinutes] = useState(false)
   const [minutesError, setMinutesError] = useState('')
+
+  // SAVE AND LOAD MEETING MINUTES
+  const [selectedMinutesMeeting, setSelectedMinutesMeeting] = useState('')
+  const [savingMinutes, setSavingMinutes] = useState(false)
+  const [loadingSavedMinutes, setLoadingSavedMinutes] = useState(false)
+  const [minutesSaveMessage, setMinutesSaveMessage] = useState('')
+
+  // AI ACTION ITEM EXTRACTION STATES
+  const [actionItems, setActionItems] = useState<any[]>([])
+  const [extractingActions, setExtractingActions] = useState(false)
+  const [actionItemsError, setActionItemsError] = useState('')
+
+  // ADD EXTRACTED ACTION ITEMS TO TASKS
+  const [projects, setProjects] = useState<Project[]>([])
+  const [selectedActionProject, setSelectedActionProject] = useState('')
+  const [savingActionIndex, setSavingActionIndex] = useState<number | null>(null)
+  const [savedActionItems, setSavedActionItems] = useState<number[]>([])
+  const [actionSaveMessage, setActionSaveMessage] = useState('')
 
   // ==========================================
   // FORMAT DATABASE MEETING
@@ -279,6 +302,37 @@ function Meetings() {
     }
   }
 
+  // LOAD PROJECTS FOR AI ACTION ITEMS
+  const loadProjects = async () => {
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to load projects.')
+      }
+
+      const response = await fetch(`${API}/projects`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to load projects.')
+      }
+
+      setProjects(data.projects || [])
+    } catch (error) {
+      setActionItemsError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load projects.'
+      )
+    }
+  }
+
   // ==========================================
   // SEND MEETING INVITATIONS
   // ==========================================
@@ -411,6 +465,10 @@ function Meetings() {
   useEffect(() => {
     loadTeamMembers()
   }, [getToken, userId])
+
+  useEffect(() => {
+    loadProjects()
+  }, [getToken])
 
   // ==========================================
   // START OR JOIN SHARED STREAM VIDEO CALL
@@ -709,6 +767,239 @@ function Meetings() {
     }
   }
 
+  // SAVE MEETING MINUTES TO DATABASE
+  const saveMeetingMinutes = async () => {
+    if (!selectedMinutesMeeting) {
+      setMinutesError('Please select a meeting first.')
+      return
+    }
+
+    if (!meetingMinutes.trim()) {
+      setMinutesError('Please generate meeting minutes first.')
+      return
+    }
+
+    try {
+      setSavingMinutes(true)
+      setMinutesError('')
+      setMinutesSaveMessage('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to save meeting minutes.')
+      }
+
+      const response = await fetch(
+        `${API}/meetings/${selectedMinutesMeeting}/minutes`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            meeting_minutes: meetingMinutes,
+          }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save meeting minutes.')
+      }
+
+      setMinutesSaveMessage('Meeting minutes saved successfully!')
+    } catch (error) {
+      setMinutesError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save meeting minutes.'
+      )
+    } finally {
+      setSavingMinutes(false)
+    }
+  }
+
+  // LOAD SAVED MEETING MINUTES FROM DATABASE
+  const loadSavedMeetingMinutes = async () => {
+    if (!selectedMinutesMeeting) {
+      setMinutesError('Please select a meeting first.')
+      return
+    }
+
+    try {
+      setLoadingSavedMinutes(true)
+      setMinutesError('')
+      setMinutesSaveMessage('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to view saved minutes.')
+      }
+
+      const response = await fetch(
+        `${API}/meetings/${selectedMinutesMeeting}/minutes`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to load saved minutes.')
+      }
+
+      const savedMinutes = data.meeting?.meeting_minutes
+
+      if (!savedMinutes) {
+        setMeetingMinutes('')
+        setMinutesSaveMessage('No saved minutes found for this meeting.')
+        return
+      }
+
+      setMeetingMinutes(savedMinutes)
+      setMinutesSaveMessage('Saved meeting minutes loaded successfully!')
+    } catch (error) {
+      setMinutesError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load saved meeting minutes.'
+      )
+    } finally {
+      setLoadingSavedMinutes(false)
+    }
+  }
+
+  // EXTRACT AI ACTION ITEMS
+  const extractActionItems = async () => {
+    if (!transcript.trim()) {
+      setActionItemsError('Please enter meeting notes or a transcript.')
+      return
+    }
+
+    try {
+      setExtractingActions(true)
+      setActionItemsError('')
+      setActionItems([])
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to extract action items.')
+      }
+
+      const response = await fetch(`${API}/ai/extract-action-items`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          transcript: transcript.trim(),
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to extract action items.')
+      }
+
+      setActionItems(data.actionItems || [])
+    } catch (error) {
+      setActionItemsError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to extract action items.'
+      )
+    } finally {
+      setExtractingActions(false)
+    }
+  }
+
+  // SAVE EXTRACTED ACTION ITEM AS A TASK
+  const addActionItemToTasks = async (item: any, index: number) => {
+    if (!selectedActionProject) {
+      setActionItemsError('Please select a project first.')
+      return
+    }
+
+    try {
+      setSavingActionIndex(index)
+      setActionItemsError('')
+      setActionSaveMessage('')
+
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to create tasks.')
+      }
+
+      // Match the extracted assignee with an accepted team member.
+      const extractedAssignee = String(item.assignee || '').trim()
+
+      const matchedMember = teamMembers.find(
+        (member) =>
+          extractedAssignee.toLowerCase() === member.name.trim().toLowerCase()
+      )
+
+      const validPriorities = ['Low', 'Medium', 'High']
+      const priority = validPriorities.includes(item.priority)
+        ? item.priority
+        : 'Medium'
+
+      const deadline =
+        typeof item.deadline === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(item.deadline) &&
+        !Number.isNaN(Date.parse(`${item.deadline}T00:00:00`))
+          ? item.deadline
+          : null
+
+      const response = await fetch(`${API}/tasks`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          project_id: Number(selectedActionProject),
+          title: String(item.title || '').trim(),
+          description: String(item.description || '').trim(),
+          assigned_to: matchedMember?.name || null,
+          priority,
+          status: 'To Do',
+          due_date: deadline,
+        }),
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to add task.')
+      }
+
+      setSavedActionItems((current) =>
+        current.includes(index) ? current : [...current, index]
+      )
+
+      setActionSaveMessage(`"${item.title}" added to Tasks successfully.`)
+    } catch (error) {
+      setActionItemsError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to add action item to Tasks.'
+      )
+    } finally {
+      setSavingActionIndex(null)
+    }
+  }
+
   // COPY GENERATED MEETING MINUTES
   const copyMeetingMinutes = async () => {
     try {
@@ -959,6 +1250,44 @@ function Meetings() {
           <p className="text-sm text-gray-400 mt-1">
             Paste meeting notes or a transcript to generate structured meeting minutes.
           </p>
+
+          {/* SELECT MEETING FOR SAVING OR VIEWING MINUTES */}
+          <div>
+            <label className="block text-sm text-gray-300 mb-2">
+              Select Meeting
+            </label>
+
+            <select
+              value={selectedMinutesMeeting}
+              onChange={(e) => {
+                setSelectedMinutesMeeting(e.target.value)
+                setMinutesSaveMessage('')
+                setMinutesError('')
+              }}
+              className="w-full rounded-xl border border-purple-500/20 bg-[#0b0814] p-3 text-sm text-white outline-none focus:border-purple-500"
+            >
+              <option value="">Choose a meeting</option>
+
+              {meetings.map((meeting) => (
+                <option key={meeting.id} value={meeting.id}>
+                  {meeting.title} — {meeting.date}
+                </option>
+              ))}
+            </select>
+
+            <p className="text-xs text-gray-500 mt-2">
+              Select a meeting to save or view its minutes.
+            </p>
+
+            <button
+              type="button"
+              onClick={loadSavedMeetingMinutes}
+              disabled={!selectedMinutesMeeting || loadingSavedMinutes}
+              className="mt-3 rounded-lg bg-white/10 px-4 py-2 text-sm text-violet-300 hover:bg-white/20 disabled:opacity-50"
+            >
+              {loadingSavedMinutes ? 'Loading Saved Minutes...' : 'View Saved Minutes'}
+            </button>
+          </div>
         </div>
 
         <textarea
@@ -978,8 +1307,118 @@ function Meetings() {
           {generatingMinutes ? 'Generating Minutes...' : '✨ Generate Meeting Minutes'}
         </button>
 
+        <button
+          type="button"
+          onClick={saveMeetingMinutes}
+          disabled={
+            savingMinutes ||
+            !selectedMinutesMeeting ||
+            !meetingMinutes.trim()
+          }
+          className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {savingMinutes ? 'Saving Minutes...' : 'Save Minutes to Meeting'}
+        </button>
+
+        <button
+          type="button"
+          onClick={extractActionItems}
+          disabled={extractingActions || !transcript.trim()}
+          className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {extractingActions ? 'Extracting Action Items...' : '✨ Extract Action Items'}
+        </button>
+
         {minutesError && (
           <p className="text-sm text-red-400">{minutesError}</p>
+        )}
+
+        {minutesSaveMessage && (
+          <p className="text-sm text-emerald-400">
+            {minutesSaveMessage}
+          </p>
+        )}
+
+        {actionItemsError && (
+          <p className="text-sm text-red-400">{actionItemsError}</p>
+        )}
+
+        {actionItems.length > 0 && (
+          <div className="rounded-xl border border-purple-500/20 bg-[#0b0814] p-5 space-y-4">
+            <h3 className="text-lg font-semibold text-white">
+              Extracted Action Items ({actionItems.length})
+            </h3>
+
+            <div className="space-y-2">
+              <label className="block text-sm text-gray-300">
+                Select Project
+              </label>
+
+              <select
+                value={selectedActionProject}
+                onChange={(e) => setSelectedActionProject(e.target.value)}
+                className="w-full rounded-lg border border-purple-500/20 bg-[#171225] p-3 text-sm text-white outline-none focus:border-purple-500"
+              >
+                <option value="">Choose a project</option>
+
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+
+              {projects.length === 0 && (
+                <p className="text-xs text-amber-400">
+                  No projects found. Create a project before adding tasks.
+                </p>
+              )}
+            </div>
+
+            {actionSaveMessage && (
+              <p className="text-sm text-emerald-400">
+                {actionSaveMessage}
+              </p>
+            )}
+
+            {actionItems.map((item, index) => (
+              <div
+                key={index}
+                className="rounded-lg border border-purple-500/20 bg-[#171225] p-4 space-y-2"
+              >
+                <h4 className="font-semibold text-white">
+                  {index + 1}. {item.title}
+                </h4>
+
+                <p className="text-sm text-gray-400">
+                  {item.description}
+                </p>
+
+                <div className="flex flex-wrap gap-3 text-xs text-gray-300">
+                  <span>👤 {item.assignee}</span>
+                  <span>📅 {item.deadline || 'No deadline'}</span>
+                  <span>⚡ {item.priority}</span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => addActionItemToTasks(item, index)}
+                  disabled={
+                    !selectedActionProject ||
+                    savingActionIndex !== null ||
+                    savedActionItems.includes(index)
+                  }
+                  className="mt-2 rounded-lg bg-violet-600 px-4 py-2 text-sm text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {savedActionItems.includes(index)
+                    ? '✓ Added to Tasks'
+                    : savingActionIndex === index
+                      ? 'Adding...'
+                      : '+ Add to Tasks'}
+                </button>
+              </div>
+            ))}
+          </div>
         )}
 
         {meetingMinutes && (
@@ -1007,7 +1446,7 @@ function Meetings() {
                 Download Minutes
               </button>
             </div>
-            
+
             <div className="whitespace-pre-wrap text-sm leading-7 text-gray-300">
               {meetingMinutes}
             </div>
