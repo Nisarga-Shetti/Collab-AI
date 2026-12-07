@@ -83,6 +83,17 @@ type Project = {
   name: string
 }
 
+type AttendanceRecord = {
+  participant_id: number
+  team_member_id: number
+  user_id: string
+  invited_email: string
+  invitation_status: 'Pending' | 'Accepted' | 'Declined'
+  attendance_status: 'Present' | 'Absent' | 'Late' | null
+  checked_in_at: string | null
+  participant_name: string | null
+}
+
 function Meetings() {
   const { getToken, userId } = useAuth()
 
@@ -149,6 +160,14 @@ function Meetings() {
   const [savingActionIndex, setSavingActionIndex] = useState<number | null>(null)
   const [savedActionItems, setSavedActionItems] = useState<number[]>([])
   const [actionSaveMessage, setActionSaveMessage] = useState('')
+
+  // ATTENDANCE STATES
+  const [attendanceMeetingId, setAttendanceMeetingId] = useState<number | null>(null)
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
+  const [loadingAttendance, setLoadingAttendance] = useState(false)
+  const [attendanceError, setAttendanceError] = useState('')
+  const [attendanceMessage, setAttendanceMessage] = useState('')
+  const [updatingAttendanceId, setUpdatingAttendanceId] = useState<number | null>(null)
 
   // ==========================================
   // FORMAT DATABASE MEETING
