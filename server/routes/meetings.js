@@ -703,6 +703,179 @@ router.patch('/:id/status', (req, res) => {
 });
 
 // ==========================================
+// GET MEETING ATTENDANCE
+// ==========================================
+
+router.get('/:id/attendance', (req, res) => {
+    const meetingId = Number(req.params.id);
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    db.query(
+        'SELECT id, title FROM meetings WHERE id = ? AND owner_user_id = ?',
+        [meetingId, req.userId],
+        (meetingErr, meetingRows) => {
+            if (meetingErr) {
+                console.error('CHECK ATTENDANCE MEETING ERROR:', meetingErr.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not verify meeting'
+                });
+            }
+
+            if (meetingRows.length === 0) {
+                return res.status(404).json({
+                    success: false,
+                    message: 'Meeting not found'
+                });
+            }
+
+            const sql = `
+                SELECT
+                    mp.id AS participant_id,
+                    mp.team_member_id,
+                    mp.user_id,
+                    mp.invited_email,
+                    mp.invitation_status,
+                    mp.attendance_status,
+                    mp.checked_in_at,
+                    tm.name AS participant_name
+                FROM meeting_participants mp
+                LEFT JOIN team_members tm
+                    ON tm.id = mp.team_member_id
+                    AND tm.owner_user_id = mp.owner_user_id
+                WHERE mp.meeting_id = ?
+                AND mp.owner_user_id = ?
+                ORDER BY tm.name ASC
+            `;
+
+            db.query(sql, [meetingId, req.userId], (err, results) => {
+                if (err) {
+                    console.error('GET MEETING ATTENDANCE ERROR:', err.message);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not retrieve attendance'
+                    });
+                }
+
+                res.json({
+                    success: true,
+                    meeting: meetingRows[0],
+                    count: results.length,
+                    attendance: results
+                });
+            });
+        }
+    );
+});
+
+
+ // ==========================================
+ // UPDATE MEETING ATTENDANCE
+ // ==========================================
+
+router.patch('/:id/attendance/:participantId', (req, res) => {
+    const meetingId = Number(req.params.id);
+    const participantId = Number(req.params.participantId);
+    const { attendance_status } = req.body;
+
+    if (
+        !Number.isInteger(meetingId) || meetingId <= 0 ||
+        !Number.isInteger(participantId) || participantId <= 0
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid meeting or participant ID'
+        });
+    }
+
+    const allowedStatuses = ['Present', 'Absent', 'Late'];
+
+    if (!allowedStatuses.includes(attendance_status)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Attendance must be Present, Absent, or Late'
+        });
+    }
+
+    const sql = `
+        UPDATE meeting_participants
+        SET attendance_status = ?,
+            checked_in_at = CASE
+                WHEN ? IN ('Present', 'Late') THEN NOW()
+                ELSE NULL
+            END
+        WHERE id = ?
+        AND meeting_id = ?
+        AND owner_user_id = ?
+        AND invitation_status = 'Accepted'
+    `;
+
+    db.query(
+        sql,
+        [
+            attendance_status,
+            attendance_status,
+            participantId,
+            meetingId,
+            req.userId
+        ],
+        (err, result) => {
+            if (err) {
+                console.error('UPDATE ATTENDANCE ERROR:', err.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not update attendance'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return db.query(
+                    `SELECT id FROM meeting_participants
+                     WHERE id = ? AND meeting_id = ?
+                     AND owner_user_id = ?
+                     AND invitation_status = 'Accepted'`,
+                    [participantId, meetingId, req.userId],
+                    (checkErr, rows) => {
+                        if (checkErr) {
+                            return res.status(500).json({
+                                success: false,
+                                message: 'Could not verify participant'
+                            });
+                        }
+
+                        if (rows.length === 0) {
+                            return res.status(404).json({
+                                success: false,
+                                message: 'Accepted meeting participant not found'
+                            });
+                        }
+
+                        return res.json({
+                            success: true,
+                            message: 'Attendance updated successfully'
+                        });
+                    }
+                );
+            }
+
+            res.json({
+                success: true,
+                message: 'Attendance updated successfully'
+            });
+        }
+    );
+});
+
+// ==========================================
 // DELETE MEETING
 // ==========================================
 
