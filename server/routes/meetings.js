@@ -776,11 +776,9 @@ router.get('/:id/attendance', (req, res) => {
     );
 });
 
-
- // ==========================================
- // UPDATE MEETING ATTENDANCE
- // ==========================================
-
+// ==========================================
+// UPDATE MEETING ATTENDANCE
+// ==========================================
 router.patch('/:id/attendance/:participantId', (req, res) => {
     const meetingId = Number(req.params.id);
     const participantId = Number(req.params.participantId);
@@ -805,74 +803,117 @@ router.patch('/:id/attendance/:participantId', (req, res) => {
         });
     }
 
-    const sql = `
-        UPDATE meeting_participants
-        SET attendance_status = ?,
-            checked_in_at = CASE
-                WHEN ? IN ('Present', 'Late') THEN NOW()
-                ELSE NULL
-            END
-        WHERE id = ?
-        AND meeting_id = ?
-        AND owner_user_id = ?
-        AND invitation_status = 'Accepted'
+    // Verify that the meeting is Live and its scheduled time has arrived.
+    const meetingSql = `
+        SELECT id, status, scheduled_at,
+               (scheduled_at <= NOW()) AS time_reached
+        FROM meetings
+        WHERE id = ? AND owner_user_id = ?
     `;
 
-    db.query(
-        sql,
-        [
-            attendance_status,
-            attendance_status,
-            participantId,
-            meetingId,
-            req.userId
-        ],
-        (err, result) => {
-            if (err) {
-                console.error('UPDATE ATTENDANCE ERROR:', err.message);
+    db.query(meetingSql, [meetingId, req.userId], (meetingErr, meetings) => {
+        if (meetingErr) {
+            console.error('CHECK ATTENDANCE MEETING ERROR:', meetingErr.message);
 
-                return res.status(500).json({
-                    success: false,
-                    message: 'Could not update attendance'
-                });
-            }
-
-            if (result.affectedRows === 0) {
-                return db.query(
-                    `SELECT id FROM meeting_participants
-                     WHERE id = ? AND meeting_id = ?
-                     AND owner_user_id = ?
-                     AND invitation_status = 'Accepted'`,
-                    [participantId, meetingId, req.userId],
-                    (checkErr, rows) => {
-                        if (checkErr) {
-                            return res.status(500).json({
-                                success: false,
-                                message: 'Could not verify participant'
-                            });
-                        }
-
-                        if (rows.length === 0) {
-                            return res.status(404).json({
-                                success: false,
-                                message: 'Accepted meeting participant not found'
-                            });
-                        }
-
-                        return res.json({
-                            success: true,
-                            message: 'Attendance updated successfully'
-                        });
-                    }
-                );
-            }
-
-            res.json({
-                success: true,
-                message: 'Attendance updated successfully'
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify meeting'
             });
         }
-    );
+
+        if (meetings.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'Meeting not found'
+            });
+        }
+
+        const meeting = meetings[0];
+
+        if (meeting.status !== 'Live') {
+            return res.status(403).json({
+                success: false,
+                message: 'Attendance can only be marked while the meeting is Live'
+            });
+        }
+
+        if (!meeting.time_reached) {
+            return res.status(403).json({
+                success: false,
+                message: 'Attendance cannot be marked before the scheduled meeting time'
+            });
+        }
+
+        const updateSql = `
+            UPDATE meeting_participants
+            SET attendance_status = ?,
+                checked_in_at = CASE
+                    WHEN ? IN ('Present', 'Late') THEN NOW()
+                    ELSE NULL
+                END
+            WHERE id = ?
+            AND meeting_id = ?
+            AND owner_user_id = ?
+            AND invitation_status = 'Accepted'
+        `;
+
+        db.query(
+            updateSql,
+            [
+                attendance_status,
+                attendance_status,
+                participantId,
+                meetingId,
+                req.userId
+            ],
+            (err, result) => {
+                if (err) {
+                    console.error('UPDATE ATTENDANCE ERROR:', err.message);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not update attendance'
+                    });
+                }
+
+                if (result.affectedRows === 0) {
+                    return db.query(
+                        `SELECT id FROM meeting_participants
+                         WHERE id = ?
+                         AND meeting_id = ?
+                         AND owner_user_id = ?
+                         AND invitation_status = 'Accepted'`,
+                        [participantId, meetingId, req.userId],
+                        (checkErr, rows) => {
+                            if (checkErr) {
+                                return res.status(500).json({
+                                    success: false,
+                                    message: 'Could not verify participant'
+                                });
+                            }
+
+                            if (rows.length === 0) {
+                                return res.status(404).json({
+                                    success: false,
+                                    message: 'Accepted meeting participant not found'
+                                });
+                            }
+
+                            return res.json({
+                                success: true,
+                                message: 'Attendance updated successfully'
+                            });
+                        }
+                    );
+                }
+
+                res.json({
+                    success: true,
+                    message: 'Attendance updated successfully'
+                });
+            }
+        );
+    });
 });
 
 // ==========================================
