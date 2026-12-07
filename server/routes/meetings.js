@@ -4,6 +4,13 @@ const router = express.Router();
 const db = require('../db');
 const { getAuth } = require('@clerk/express');
 
+const { StreamClient } = require('@stream-io/node-sdk');
+
+const streamClient = new StreamClient(
+    process.env.STREAM_API_KEY,
+    process.env.STREAM_API_SECRET
+);
+
 // ==========================================
 // NOTIFICATION HELPER
 // ==========================================
