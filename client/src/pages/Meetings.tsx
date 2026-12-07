@@ -85,13 +85,21 @@ type Project = {
 
 type AttendanceRecord = {
   participant_id: number
-  team_member_id: number
-  user_id: string
-  invited_email: string
+  team_member_id: number | null
+  user_id: string | null
+  invited_email: string | null
   invitation_status: 'Pending' | 'Accepted' | 'Declined'
   attendance_status: 'Present' | 'Absent' | 'Late' | null
   checked_in_at: string | null
   participant_name: string | null
+}
+
+type ActionItem = {
+  title: string
+  description: string
+  assignee: string
+  deadline: string | null
+  priority: string
 }
 
 function Meetings() {
@@ -150,7 +158,7 @@ function Meetings() {
   const [minutesSaveMessage, setMinutesSaveMessage] = useState('')
 
   // AI ACTION ITEM EXTRACTION STATES
-  const [actionItems, setActionItems] = useState<any[]>([])
+  const [actionItems, setActionItems] = useState<ActionItem[]>([])
   const [extractingActions, setExtractingActions] = useState(false)
   const [actionItemsError, setActionItemsError] = useState('')
 
@@ -280,86 +288,102 @@ function Meetings() {
     }
   }
 
+  // ==========================================
+  // LOAD MEETING ATTENDANCE
+  // ==========================================
+
   const loadAttendance = async (meetingId: number) => {
-  setAttendanceMeetingId(meetingId)
-  setLoadingAttendance(true)
-  setAttendanceError('')
-  setAttendanceMessage('')
+    setAttendanceMeetingId(meetingId)
+    setLoadingAttendance(true)
+    setAttendanceError('')
+    setAttendanceMessage('')
 
-  try {
-    const token = await getToken()
+    try {
+      const token = await getToken()
 
-    const response = await fetch(
-      `${API}/meetings/${meetingId}/attendance`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+      if (!token) {
+        throw new Error('Please sign in to view attendance.')
       }
-    )
 
-    const data = await response.json()
+      const response = await fetch(
+        `${API}/meetings/${meetingId}/attendance`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
+      )
 
-    if (!response.ok) {
-      throw new Error(data.message || 'Failed to load attendance')
-    }
+      const data = await response.json()
 
-    setAttendanceRecords(data.attendance || [])
-  } catch (error) {
-    setAttendanceError(
-      error instanceof Error
-        ? error.message
-        : 'Failed to load attendance'
-    )
-  } finally {
-    setLoadingAttendance(false)
-  }
-}
-
-const updateAttendance = async (
-  meetingId: number,
-  participantId: number,
-  status: 'Present' | 'Absent' | 'Late'
-) => {
-  setUpdatingAttendanceId(participantId)
-  setAttendanceError('')
-  setAttendanceMessage('')
-
-  try {
-    const token = await getToken()
-
-    const response = await fetch(
-      `${API}/meetings/${meetingId}/attendance/${participantId}`,
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          attendance_status: status,
-        }),
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to load attendance.')
       }
-    )
 
-    const data = await response.json()
-
-    if (!response.ok) {
-      throw new Error(data.message || 'Failed to update attendance')
+      setAttendanceRecords(data.attendance || [])
+    } catch (error) {
+      setAttendanceError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to load attendance.'
+      )
+    } finally {
+      setLoadingAttendance(false)
     }
-
-    await loadAttendance(meetingId)
-    setAttendanceMessage('Attendance updated successfully!')
-  } catch (error) {
-    setAttendanceError(
-      error instanceof Error
-        ? error.message
-        : 'Failed to update attendance'
-    )
-  } finally {
-    setUpdatingAttendanceId(null)
   }
-}
+
+  // ==========================================
+  // UPDATE MEETING ATTENDANCE
+  // ==========================================
+
+  const updateAttendance = async (
+    meetingId: number,
+    participantId: number,
+    status: 'Present' | 'Absent' | 'Late'
+  ) => {
+    setUpdatingAttendanceId(participantId)
+    setAttendanceError('')
+    setAttendanceMessage('')
+
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in to update attendance.')
+      }
+
+      const response = await fetch(
+        `${API}/meetings/${meetingId}/attendance/${participantId}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            attendance_status: status,
+          }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to update attendance.')
+      }
+
+      await loadAttendance(meetingId)
+      setAttendanceMessage('Attendance updated successfully!')
+    } catch (error) {
+      setAttendanceError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to update attendance.'
+      )
+    } finally {
+      setUpdatingAttendanceId(null)
+    }
+  }
 
   // ==========================================
   // LOAD ACCEPTED TEAM MEMBERS
@@ -402,7 +426,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // LOAD PROJECTS FOR AI ACTION ITEMS
+  // ==========================================
+
   const loadProjects = async () => {
     try {
       const token = await getToken()
@@ -696,11 +723,17 @@ const updateAttendance = async (
 
     try {
       const token = await getToken()
-      if (!token) throw new Error('Please sign in to manage meetings.')
+
+      if (!token) {
+        throw new Error('Please sign in to manage meetings.')
+      }
 
       const isEditing = editingMeetingId !== null
+
       const response = await fetch(
-        isEditing ? `${API}/meetings/${editingMeetingId}` : `${API}/meetings`,
+        isEditing
+          ? `${API}/meetings/${editingMeetingId}`
+          : `${API}/meetings`,
         {
           method: isEditing ? 'PUT' : 'POST',
           headers: {
@@ -717,12 +750,16 @@ const updateAttendance = async (
       )
 
       const data = await response.json()
+
       if (!response.ok || !data.success) {
-        throw new Error(data.message || `Could not ${isEditing ? 'update' : 'create'} meeting.`)
+        throw new Error(
+          data.message || `Could not ${isEditing ? 'update' : 'create'} meeting.`
+        )
       }
 
       await loadMeetings()
       resetMeetingForm()
+
       setInvitationMessage(
         isEditing
           ? 'Meeting updated successfully.'
@@ -749,8 +786,12 @@ const updateAttendance = async (
   ) => {
     try {
       setMeetingError('')
+
       const token = await getToken()
-      if (!token) throw new Error('Please sign in to update meeting status.')
+
+      if (!token) {
+        throw new Error('Please sign in to update meeting status.')
+      }
 
       const response = await fetch(`${API}/meetings/${meetingId}/status`, {
         method: 'PATCH',
@@ -762,6 +803,7 @@ const updateAttendance = async (
       })
 
       const data = await response.json()
+
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Could not update meeting status.')
       }
@@ -785,19 +827,27 @@ const updateAttendance = async (
     const confirmed = window.confirm(
       `Delete "${meeting.title}"? This action cannot be undone.`
     )
+
     if (!confirmed) return
 
     try {
       setMeetingError('')
+
       const token = await getToken()
-      if (!token) throw new Error('Please sign in to delete meetings.')
+
+      if (!token) {
+        throw new Error('Please sign in to delete meetings.')
+      }
 
       const response = await fetch(`${API}/meetings/${meeting.id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
       })
 
       const data = await response.json()
+
       if (!response.ok || !data.success) {
         throw new Error(data.message || 'Could not delete meeting.')
       }
@@ -807,7 +857,14 @@ const updateAttendance = async (
         setSelectedMembers([])
       }
 
-      if (editingMeetingId === meeting.id) resetMeetingForm()
+      if (attendanceMeetingId === meeting.id) {
+        setAttendanceMeetingId(null)
+        setAttendanceRecords([])
+      }
+
+      if (editingMeetingId === meeting.id) {
+        resetMeetingForm()
+      }
 
       await loadMeetings()
       setInvitationMessage('Meeting deleted successfully.')
@@ -820,7 +877,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // GENERATE AI MEETING MINUTES
+  // ==========================================
+
   const generateMeetingMinutes = async () => {
     if (!transcript.trim()) {
       setMinutesError('Please enter meeting notes or a transcript.')
@@ -867,7 +927,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // SAVE MEETING MINUTES TO DATABASE
+  // ==========================================
+
   const saveMeetingMinutes = async () => {
     if (!selectedMinutesMeeting) {
       setMinutesError('Please select a meeting first.')
@@ -922,7 +985,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // LOAD SAVED MEETING MINUTES FROM DATABASE
+  // ==========================================
+
   const loadSavedMeetingMinutes = async () => {
     if (!selectedMinutesMeeting) {
       setMinutesError('Please select a meeting first.')
@@ -976,7 +1042,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // EXTRACT AI ACTION ITEMS
+  // ==========================================
+
   const extractActionItems = async () => {
     if (!transcript.trim()) {
       setActionItemsError('Please enter meeting notes or a transcript.')
@@ -1023,8 +1092,11 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // SAVE EXTRACTED ACTION ITEM AS A TASK
-  const addActionItemToTasks = async (item: any, index: number) => {
+  // ==========================================
+
+  const addActionItemToTasks = async (item: ActionItem, index: number) => {
     if (!selectedActionProject) {
       setActionItemsError('Please select a project first.')
       return
@@ -1041,7 +1113,6 @@ const updateAttendance = async (
         throw new Error('Please sign in to create tasks.')
       }
 
-      // Match the extracted assignee with an accepted team member.
       const extractedAssignee = String(item.assignee || '').trim()
 
       const matchedMember = teamMembers.find(
@@ -1050,6 +1121,7 @@ const updateAttendance = async (
       )
 
       const validPriorities = ['Low', 'Medium', 'High']
+
       const priority = validPriorities.includes(item.priority)
         ? item.priority
         : 'Medium'
@@ -1100,7 +1172,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // COPY GENERATED MEETING MINUTES
+  // ==========================================
+
   const copyMeetingMinutes = async () => {
     try {
       await navigator.clipboard.writeText(meetingMinutes)
@@ -1110,7 +1185,10 @@ const updateAttendance = async (
     }
   }
 
+  // ==========================================
   // DOWNLOAD GENERATED MEETING MINUTES
+  // ==========================================
+
   const downloadMeetingMinutes = () => {
     const blob = new Blob([meetingMinutes], {
       type: 'text/plain;charset=utf-8',
@@ -1158,23 +1236,25 @@ const updateAttendance = async (
 
       {/* HEADER */}
 
-      <div className="flex flex-col sm:flex-row justify-between gap-4">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row">
         <div>
           <h3 className="text-xl font-semibold">
             Meetings & Calls
           </h3>
-          <p className="text-sm text-gray-400 mt-1">
+
+          <p className="mt-1 text-sm text-gray-400">
             Organize meetings and stay connected with your team.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={() => {
             resetMeetingForm()
             setMeetingError('')
             setShowForm(true)
           }}
-          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition"
+          className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 transition hover:bg-violet-500"
         >
           <Plus size={18} />
           Schedule Meeting
@@ -1184,7 +1264,7 @@ const updateAttendance = async (
       {/* MEETING ERROR */}
 
       {meetingError && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+        <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
           {meetingError}
         </div>
       )}
@@ -1192,7 +1272,7 @@ const updateAttendance = async (
       {/* VIDEO ERROR */}
 
       {(localVideoError || videoError) && !activeCall && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+        <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
           {localVideoError || videoError}
         </div>
       )}
@@ -1200,9 +1280,9 @@ const updateAttendance = async (
       {/* INSTANT VIDEO CALL */}
 
       {!activeCall && (
-        <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30 space-y-4">
+        <div className="space-y-4 rounded-2xl border border-violet-500/30 bg-[#171225] p-6">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-violet-600/20 flex items-center justify-center text-violet-300">
+            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-violet-600/20 text-violet-300">
               <Video size={24} />
             </div>
 
@@ -1210,25 +1290,26 @@ const updateAttendance = async (
               <h3 className="text-lg font-semibold">
                 Instant Video Meeting
               </h3>
+
               <p className="text-sm text-gray-400">
                 Create a room or join your team's existing room.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row">
             <input
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
               placeholder="Enter meeting room ID"
-              className="flex-1 p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500"
+              className="flex-1 rounded-xl border border-white/10 bg-[#0b0814] p-3 outline-none focus:border-violet-500"
             />
 
             <button
               type="button"
               disabled={loadingVideo}
               onClick={() => startOrJoinCall(roomId)}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-xl bg-violet-600 px-5 py-3 hover:bg-violet-500 disabled:opacity-50"
             >
               <Phone size={18} />
               {loadingVideo ? 'Connecting...' : 'Join Room'}
@@ -1242,7 +1323,7 @@ const updateAttendance = async (
                 setRoomId(newRoomId)
                 startOrJoinCall(newRoomId)
               }}
-              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+              className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 hover:bg-emerald-500 disabled:opacity-50"
             >
               <Video size={18} />
               Create Room
@@ -1254,12 +1335,13 @@ const updateAttendance = async (
       {/* ACTIVE VIDEO CALL */}
 
       {activeCall && (
-        <div className="rounded-2xl overflow-hidden border border-violet-500/30 bg-[#171225]">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 p-4 border-b border-white/10">
+        <div className="overflow-hidden rounded-2xl border border-violet-500/30 bg-[#171225]">
+          <div className="flex flex-col items-start justify-between gap-3 border-b border-white/10 p-4 sm:flex-row sm:items-center">
             <div>
-              <h3 className="font-semibold text-lg">
+              <h3 className="text-lg font-semibold">
                 Live Video Meeting
               </h3>
+
               <p className="text-sm text-gray-400">
                 Room ID: {roomId}
               </p>
@@ -1269,7 +1351,7 @@ const updateAttendance = async (
               <button
                 type="button"
                 onClick={() => copyRoomId(roomId)}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-sm"
+                className="flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-sm hover:bg-white/20"
               >
                 <Copy size={16} />
                 Copy Room ID
@@ -1278,7 +1360,7 @@ const updateAttendance = async (
               <button
                 type="button"
                 onClick={leaveCall}
-                className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-sm"
+                className="flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-sm hover:bg-red-500"
               >
                 <LogOut size={16} />
                 Leave
@@ -1289,7 +1371,7 @@ const updateAttendance = async (
           <div className="p-3 sm:p-5">
             <Suspense
               fallback={
-                <div className="min-h-[350px] flex items-center justify-center text-violet-400">
+                <div className="flex min-h-[350px] items-center justify-center text-violet-400">
                   Loading video call...
                 </div>
               }
@@ -1299,6 +1381,7 @@ const updateAttendance = async (
                   <div className="min-h-[350px]">
                     <SpeakerLayout />
                   </div>
+
                   <CallControls />
                 </StreamTheme>
               </StreamCall>
@@ -1309,51 +1392,60 @@ const updateAttendance = async (
 
       {/* STATISTICS */}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+        <div className="rounded-2xl border border-white/10 bg-[#171225] p-5">
           <CalendarDays className="text-violet-400" size={23} />
-          <h3 className="text-3xl font-bold mt-4">
+
+          <h3 className="mt-4 text-3xl font-bold">
             {meetings.length}
           </h3>
-          <p className="text-sm text-gray-400 mt-1">
+
+          <p className="mt-1 text-sm text-gray-400">
             Total Meetings
           </p>
         </div>
 
-        <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
+        <div className="rounded-2xl border border-white/10 bg-[#171225] p-5">
           <Video className="text-emerald-400" size={23} />
-          <h3 className="text-3xl font-bold mt-4">
+
+          <h3 className="mt-4 text-3xl font-bold">
             {upcomingCount}
           </h3>
-          <p className="text-sm text-gray-400 mt-1">
+
+          <p className="mt-1 text-sm text-gray-400">
             Upcoming Meetings
           </p>
         </div>
 
-        <div className="p-5 rounded-2xl bg-[#171225] border border-white/10">
+        <div className="rounded-2xl border border-white/10 bg-[#171225] p-5">
           <Clock className="text-fuchsia-400" size={23} />
-          <h3 className="text-3xl font-bold mt-4">
+
+          <h3 className="mt-4 text-3xl font-bold">
             {completedCount}
           </h3>
-          <p className="text-sm text-gray-400 mt-1">
+
+          <p className="mt-1 text-sm text-gray-400">
             Completed / Cancelled
           </p>
         </div>
       </div>
 
       {/* AI MEETING MINUTES */}
-      <div className="rounded-2xl border border-purple-500/20 bg-[#171225] p-6 space-y-5">
+
+      <div className="space-y-5 rounded-2xl border border-purple-500/20 bg-[#171225] p-6">
         <div>
           <h2 className="text-xl font-semibold text-white">
             ✨ AI Meeting Minutes
           </h2>
-          <p className="text-sm text-gray-400 mt-1">
+
+          <p className="mt-1 text-sm text-gray-400">
             Paste meeting notes or a transcript to generate structured meeting minutes.
           </p>
 
           {/* SELECT MEETING FOR SAVING OR VIEWING MINUTES */}
-          <div>
-            <label className="block text-sm text-gray-300 mb-2">
+
+          <div className="mt-4">
+            <label className="mb-2 block text-sm text-gray-300">
               Select Meeting
             </label>
 
@@ -1375,7 +1467,7 @@ const updateAttendance = async (
               ))}
             </select>
 
-            <p className="text-xs text-gray-500 mt-2">
+            <p className="mt-2 text-xs text-gray-500">
               Select a meeting to save or view its minutes.
             </p>
 
@@ -1385,7 +1477,9 @@ const updateAttendance = async (
               disabled={!selectedMinutesMeeting || loadingSavedMinutes}
               className="mt-3 rounded-lg bg-white/10 px-4 py-2 text-sm text-violet-300 hover:bg-white/20 disabled:opacity-50"
             >
-              {loadingSavedMinutes ? 'Loading Saved Minutes...' : 'View Saved Minutes'}
+              {loadingSavedMinutes
+                ? 'Loading Saved Minutes...'
+                : 'View Saved Minutes'}
             </button>
           </div>
         </div>
@@ -1395,39 +1489,47 @@ const updateAttendance = async (
           onChange={(e) => setTranscript(e.target.value)}
           placeholder="Paste your meeting transcript here..."
           rows={6}
-          className="w-full rounded-xl border border-purple-500/20 bg-[#0b0814] p-4 text-sm text-white placeholder-gray-500 outline-none focus:border-purple-500 resize-y"
+          className="w-full resize-y rounded-xl border border-purple-500/20 bg-[#0b0814] p-4 text-sm text-white placeholder-gray-500 outline-none focus:border-purple-500"
         />
 
-        <button
-          type="button"
-          onClick={generateMeetingMinutes}
-          disabled={generatingMinutes || !transcript.trim()}
-          className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {generatingMinutes ? 'Generating Minutes...' : '✨ Generate Meeting Minutes'}
-        </button>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={generateMeetingMinutes}
+            disabled={generatingMinutes || !transcript.trim()}
+            className="rounded-xl bg-violet-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {generatingMinutes
+              ? 'Generating Minutes...'
+              : '✨ Generate Meeting Minutes'}
+          </button>
 
-        <button
-          type="button"
-          onClick={saveMeetingMinutes}
-          disabled={
-            savingMinutes ||
-            !selectedMinutesMeeting ||
-            !meetingMinutes.trim()
-          }
-          className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {savingMinutes ? 'Saving Minutes...' : 'Save Minutes to Meeting'}
-        </button>
+          <button
+            type="button"
+            onClick={saveMeetingMinutes}
+            disabled={
+              savingMinutes ||
+              !selectedMinutesMeeting ||
+              !meetingMinutes.trim()
+            }
+            className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {savingMinutes
+              ? 'Saving Minutes...'
+              : 'Save Minutes to Meeting'}
+          </button>
 
-        <button
-          type="button"
-          onClick={extractActionItems}
-          disabled={extractingActions || !transcript.trim()}
-          className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {extractingActions ? 'Extracting Action Items...' : '✨ Extract Action Items'}
-        </button>
+          <button
+            type="button"
+            onClick={extractActionItems}
+            disabled={extractingActions || !transcript.trim()}
+            className="rounded-xl bg-emerald-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {extractingActions
+              ? 'Extracting Action Items...'
+              : '✨ Extract Action Items'}
+          </button>
+        </div>
 
         {minutesError && (
           <p className="text-sm text-red-400">{minutesError}</p>
@@ -1443,8 +1545,10 @@ const updateAttendance = async (
           <p className="text-sm text-red-400">{actionItemsError}</p>
         )}
 
+        {/* EXTRACTED ACTION ITEMS */}
+
         {actionItems.length > 0 && (
-          <div className="rounded-xl border border-purple-500/20 bg-[#0b0814] p-5 space-y-4">
+          <div className="space-y-4 rounded-xl border border-purple-500/20 bg-[#0b0814] p-5">
             <h3 className="text-lg font-semibold text-white">
               Extracted Action Items ({actionItems.length})
             </h3>
@@ -1484,7 +1588,7 @@ const updateAttendance = async (
             {actionItems.map((item, index) => (
               <div
                 key={index}
-                className="rounded-lg border border-purple-500/20 bg-[#171225] p-4 space-y-2"
+                className="space-y-2 rounded-lg border border-purple-500/20 bg-[#171225] p-4"
               >
                 <h4 className="font-semibold text-white">
                   {index + 1}. {item.title}
@@ -1521,17 +1625,19 @@ const updateAttendance = async (
           </div>
         )}
 
+        {/* GENERATED MEETING MINUTES */}
+
         {meetingMinutes && (
           <div className="rounded-xl border border-purple-500/20 bg-[#0b0814] p-5">
-            <h3 className="text-lg font-semibold text-white mb-4">
+            <h3 className="mb-4 text-lg font-semibold text-white">
               Generated Meeting Minutes
             </h3>
 
-            <div className="flex flex-wrap gap-3 mb-4">
+            <div className="mb-4 flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={copyMeetingMinutes}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-sm text-white"
+                className="flex items-center gap-2 rounded-lg bg-violet-600 px-4 py-2 text-sm text-white hover:bg-violet-500"
               >
                 <Copy size={16} />
                 Copy Minutes
@@ -1540,7 +1646,7 @@ const updateAttendance = async (
               <button
                 type="button"
                 onClick={downloadMeetingMinutes}
-                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm text-white"
+                className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm text-white hover:bg-emerald-500"
               >
                 <Download size={16} />
                 Download Minutes
@@ -1557,26 +1663,27 @@ const updateAttendance = async (
       {/* INVITATION FEEDBACK */}
 
       {invitationError && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
+        <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
           {invitationError}
         </div>
       )}
 
       {invitationMessage && (
-        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm">
+        <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-sm text-emerald-400">
           {invitationMessage}
         </div>
       )}
 
       {/* RECEIVED MEETING INVITATIONS */}
 
-      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10 space-y-4">
+      <div className="space-y-4 rounded-2xl border border-white/10 bg-[#171225] p-6">
         <div className="flex items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-semibold">
               Meeting Invitations
             </h3>
-            <p className="text-sm text-gray-400 mt-1">
+
+            <p className="mt-1 text-sm text-gray-400">
               Meetings your teammates have invited you to.
             </p>
           </div>
@@ -1604,23 +1711,23 @@ const updateAttendance = async (
             {invitations.map((invitation) => (
               <div
                 key={invitation.invitation_id}
-                className="p-4 rounded-xl bg-[#0b0814] border border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="flex flex-col justify-between gap-4 rounded-xl border border-white/10 bg-[#0b0814] p-4 md:flex-row md:items-center"
               >
                 <div>
                   <h4 className="font-semibold">
                     {invitation.title}
                   </h4>
 
-                  <p className="text-sm text-gray-400 mt-1">
+                  <p className="mt-1 text-sm text-gray-400">
                     Organized by {invitation.organizer_name || 'Team member'}
                   </p>
 
-                  <p className="text-xs text-gray-500 mt-2">
+                  <p className="mt-2 text-xs text-gray-500">
                     {new Date(invitation.scheduled_at).toLocaleString()}
                   </p>
 
                   <span
-                    className={`inline-block mt-2 text-xs px-2.5 py-1 rounded-full ${
+                    className={`mt-2 inline-block rounded-full px-2.5 py-1 text-xs ${
                       invitation.invitation_status === 'Accepted'
                         ? 'bg-emerald-500/10 text-emerald-400'
                         : invitation.invitation_status === 'Declined'
@@ -1643,7 +1750,7 @@ const updateAttendance = async (
                             'Accepted'
                           )
                         }
-                        className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm"
+                        className="rounded-lg bg-emerald-600 px-4 py-2 text-sm hover:bg-emerald-500"
                       >
                         Accept
                       </button>
@@ -1656,7 +1763,7 @@ const updateAttendance = async (
                             'Declined'
                           )
                         }
-                        className="px-4 py-2 rounded-lg bg-red-600/80 hover:bg-red-500 text-sm"
+                        className="rounded-lg bg-red-600/80 px-4 py-2 text-sm hover:bg-red-500"
                       >
                         Decline
                       </button>
@@ -1672,7 +1779,7 @@ const updateAttendance = async (
                           startOrJoinCall(invitation.room_id)
                         }}
                         disabled={loadingVideo || Boolean(activeCall)}
-                        className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-sm"
+                        className="rounded-lg bg-violet-600 px-4 py-2 text-sm hover:bg-violet-500 disabled:opacity-50"
                       >
                         {loadingVideo ? 'Connecting...' : 'Join Meeting'}
                       </button>
@@ -1687,13 +1794,16 @@ const updateAttendance = async (
       {/* CREATE / EDIT MEETING FORM */}
 
       {showForm && (
-        <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30">
-          <div className="flex justify-between items-center mb-5">
+        <div className="rounded-2xl border border-violet-500/30 bg-[#171225] p-6">
+          <div className="mb-5 flex items-center justify-between">
             <div>
               <h3 className="text-xl font-semibold">
-                {editingMeetingId !== null ? 'Edit Meeting' : 'Schedule New Meeting'}
+                {editingMeetingId !== null
+                  ? 'Edit Meeting'
+                  : 'Schedule New Meeting'}
               </h3>
-              <p className="text-sm text-gray-400 mt-1">
+
+              <p className="mt-1 text-sm text-gray-400">
                 {editingMeetingId !== null
                   ? 'Update the meeting details below.'
                   : 'Add your meeting details.'}
@@ -1701,8 +1811,9 @@ const updateAttendance = async (
             </div>
 
             <button
+              type="button"
               onClick={resetMeetingForm}
-              className="p-2 rounded-lg hover:bg-white/10"
+              className="rounded-lg p-2 hover:bg-white/10"
               aria-label="Close form"
             >
               <X size={20} />
@@ -1711,62 +1822,67 @@ const updateAttendance = async (
 
           <form onSubmit={saveMeeting} className="space-y-4">
             <div>
-              <label className="block text-sm text-gray-300 mb-2">
+              <label className="mb-2 block text-sm text-gray-300">
                 Meeting Title
               </label>
+
               <input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="Enter meeting title"
                 required
-                className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500"
+                className="w-full rounded-xl border border-white/10 bg-[#0b0814] p-3 outline-none focus:border-violet-500"
               />
             </div>
 
             <div>
-              <label className="block text-sm text-gray-300 mb-2">
+              <label className="mb-2 block text-sm text-gray-300">
                 Description (optional)
               </label>
+
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Add meeting agenda or details"
                 rows={3}
-                className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none focus:border-violet-500 resize-y"
+                className="w-full resize-y rounded-xl border border-white/10 bg-[#0b0814] p-3 outline-none focus:border-violet-500"
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div>
-                <label className="block text-sm text-gray-300 mb-2">
+                <label className="mb-2 block text-sm text-gray-300">
                   Date
                 </label>
+
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
                   required
-                  className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0814] p-3 outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-sm text-gray-300 mb-2">
+                <label className="mb-2 block text-sm text-gray-300">
                   Time
                 </label>
+
                 <input
                   type="time"
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
                   required
-                  className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0814] p-3 outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-sm text-gray-300 mb-2">
+                <label className="mb-2 block text-sm text-gray-300">
                   Participants
                 </label>
+
                 <input
                   type="number"
                   min="1"
@@ -1775,7 +1891,7 @@ const updateAttendance = async (
                   onChange={(e) => setParticipants(e.target.value)}
                   placeholder="Number of members"
                   required
-                  className="w-full p-3 rounded-xl bg-[#0b0814] border border-white/10 outline-none"
+                  className="w-full rounded-xl border border-white/10 bg-[#0b0814] p-3 outline-none"
                 />
               </div>
             </div>
@@ -1784,7 +1900,7 @@ const updateAttendance = async (
               <button
                 type="submit"
                 disabled={savingMeeting}
-                className="px-6 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
+                className="rounded-xl bg-violet-600 px-6 py-3 hover:bg-violet-500 disabled:opacity-50"
               >
                 {savingMeeting
                   ? 'Saving...'
@@ -1796,7 +1912,7 @@ const updateAttendance = async (
               <button
                 type="button"
                 onClick={resetMeetingForm}
-                className="px-6 py-3 rounded-xl bg-white/10"
+                className="rounded-xl bg-white/10 px-6 py-3"
               >
                 Cancel
               </button>
@@ -1807,13 +1923,14 @@ const updateAttendance = async (
 
       {/* SEARCH */}
 
-      <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#171225] border border-white/10">
+      <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-[#171225] px-4 py-3">
         <Search size={18} className="text-gray-400" />
+
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search meetings..."
-          className="bg-transparent outline-none text-sm w-full"
+          className="w-full bg-transparent text-sm outline-none"
         />
       </div>
 
@@ -1836,7 +1953,7 @@ const updateAttendance = async (
         </div>
 
         {loadingMeetings && (
-          <p className="text-center text-gray-400 py-8">
+          <p className="py-8 text-center text-gray-400">
             Loading meetings...
           </p>
         )}
@@ -1844,10 +1961,13 @@ const updateAttendance = async (
         {!loadingMeetings &&
           filteredMeetings.map((meeting) => (
             <div key={meeting.id} className="space-y-3">
-              <div className="p-5 rounded-2xl bg-[#171225] border border-white/10 hover:border-violet-500/40 transition">
-                <div className="flex flex-col sm:flex-row justify-between gap-4">
+
+              {/* MEETING CARD */}
+
+              <div className="rounded-2xl border border-white/10 bg-[#171225] p-5 transition hover:border-violet-500/40">
+                <div className="flex flex-col justify-between gap-4 sm:flex-row">
                   <div className="flex gap-4">
-                    <div className="w-12 h-12 shrink-0 rounded-xl bg-violet-600/15 flex items-center justify-center text-violet-300">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-600/15 text-violet-300">
                       <Video size={23} />
                     </div>
 
@@ -1856,7 +1976,7 @@ const updateAttendance = async (
                         {meeting.title}
                       </h4>
 
-                      <div className="flex flex-wrap gap-4 mt-3 text-xs text-gray-400">
+                      <div className="mt-3 flex flex-wrap gap-4 text-xs text-gray-400">
                         <span className="flex items-center gap-2">
                           <CalendarDays size={14} />
                           {meeting.date}
@@ -1873,22 +1993,24 @@ const updateAttendance = async (
                         </span>
                       </div>
 
-                      <p className="text-xs text-gray-500 mt-2">
+                      <p className="mt-2 text-xs text-gray-500">
                         Room ID: {meeting.room_id}
                       </p>
 
                       <button
                         type="button"
                         onClick={() => copyRoomId(meeting.room_id)}
-                        className="text-xs text-violet-300 hover:text-violet-200 mt-2"
+                        className="mt-2 text-xs text-violet-300 hover:text-violet-200"
                       >
-                        <Copy size={12} className="inline mr-1" />
+                        <Copy size={12} className="mr-1 inline" />
                         Copy Room ID
                       </button>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 flex-wrap">
+                  {/* MEETING ACTIONS */}
+
+                  <div className="flex flex-wrap items-center gap-3">
                     {(meeting.status === 'Upcoming' ||
                       meeting.status === 'Scheduled') && (
                       <button
@@ -1897,13 +2019,14 @@ const updateAttendance = async (
                           setInvitationError('')
                           setInvitationMessage('')
                           setSelectedMembers([])
+
                           setInviteMeetingId(
                             inviteMeetingId === meeting.id
                               ? null
                               : meeting.id
                           )
                         }}
-                        className="px-3 py-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/30 text-xs"
+                        className="rounded-lg bg-violet-600/20 px-3 py-2 text-xs text-violet-300 hover:bg-violet-600/30"
                       >
                         {inviteMeetingId === meeting.id
                           ? 'Close Invites'
@@ -1911,8 +2034,28 @@ const updateAttendance = async (
                       </button>
                     )}
 
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (attendanceMeetingId === meeting.id) {
+                          setAttendanceMeetingId(null)
+                          setAttendanceRecords([])
+                          setAttendanceError('')
+                          setAttendanceMessage('')
+                        } else {
+                          loadAttendance(meeting.id)
+                        }
+                      }}
+                      className="flex items-center gap-2 rounded-lg bg-violet-600/20 px-3 py-2 text-xs text-violet-300 transition hover:bg-violet-600/30"
+                    >
+                      <Users size={16} />
+                      {attendanceMeetingId === meeting.id
+                        ? 'Close Attendance'
+                        : 'Attendance'}
+                    </button>
+
                     <span
-                      className={`text-xs px-3 py-2 rounded-full ${
+                      className={`rounded-full px-3 py-2 text-xs ${
                         meeting.status === 'Completed'
                           ? 'bg-emerald-500/10 text-emerald-400'
                           : meeting.status === 'Cancelled'
@@ -1942,7 +2085,7 @@ const updateAttendance = async (
                             | 'Cancelled'
                         )
                       }
-                      className="px-2 py-2 rounded-lg bg-[#0b0814] border border-white/10 text-xs text-gray-200 outline-none focus:border-violet-500"
+                      className="rounded-lg border border-white/10 bg-[#0b0814] px-2 py-2 text-xs text-gray-200 outline-none focus:border-violet-500"
                     >
                       <option value="Scheduled">Scheduled</option>
                       <option value="Live">Live</option>
@@ -1954,7 +2097,7 @@ const updateAttendance = async (
                       type="button"
                       title="Edit meeting"
                       onClick={() => openEditMeeting(meeting)}
-                      className="p-2 rounded-lg bg-white/10 text-gray-200 hover:bg-violet-600/30 hover:text-violet-200"
+                      className="rounded-lg bg-white/10 p-2 text-gray-200 hover:bg-violet-600/30 hover:text-violet-200"
                     >
                       <Pencil size={16} />
                     </button>
@@ -1963,7 +2106,7 @@ const updateAttendance = async (
                       type="button"
                       title="Delete meeting"
                       onClick={() => deleteMeeting(meeting)}
-                      className="p-2 rounded-lg bg-red-500/10 text-red-300 hover:bg-red-500/20"
+                      className="rounded-lg bg-red-500/10 p-2 text-red-300 hover:bg-red-500/20"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -1976,7 +2119,7 @@ const updateAttendance = async (
                         title="Start or join this meeting's video room"
                         onClick={() => startOrJoinCall(meeting.room_id)}
                         disabled={loadingVideo || Boolean(activeCall)}
-                        className="p-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/40 disabled:opacity-50"
+                        className="rounded-lg bg-violet-600/20 p-2 text-violet-300 hover:bg-violet-600/40 disabled:opacity-50"
                       >
                         <ArrowUpRight size={18} />
                       </button>
@@ -1988,12 +2131,13 @@ const updateAttendance = async (
               {/* SELECT TEAM MEMBERS TO INVITE */}
 
               {inviteMeetingId === meeting.id && (
-                <div className="p-4 rounded-xl bg-[#0b0814] border border-violet-500/20 space-y-4">
+                <div className="space-y-4 rounded-xl border border-violet-500/20 bg-[#0b0814] p-4">
                   <div>
                     <h4 className="font-semibold">
                       Invite Accepted Team Members
                     </h4>
-                    <p className="text-xs text-gray-400 mt-1">
+
+                    <p className="mt-1 text-xs text-gray-400">
                       Select teammates who have already accepted your team invitation.
                     </p>
                   </div>
@@ -2003,11 +2147,11 @@ const updateAttendance = async (
                       No accepted team members are available to invite yet.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {teamMembers.map((member) => (
                         <label
                           key={member.id}
-                          className="flex items-center gap-3 p-3 rounded-lg bg-white/5 cursor-pointer"
+                          className="flex cursor-pointer items-center gap-3 rounded-lg bg-white/5 p-3"
                         >
                           <input
                             type="checkbox"
@@ -2028,7 +2172,8 @@ const updateAttendance = async (
                             <span className="block text-sm">
                               {member.name}
                             </span>
-                            <span className="block text-xs text-gray-400 break-all">
+
+                            <span className="block break-all text-xs text-gray-400">
                               {member.email}
                             </span>
                           </span>
@@ -2044,7 +2189,7 @@ const updateAttendance = async (
                       sendingInvitations ||
                       selectedMembers.length === 0
                     }
-                    className="px-5 py-2.5 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-sm"
+                    className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm hover:bg-violet-500 disabled:opacity-50"
                   >
                     {sendingInvitations
                       ? 'Sending...'
@@ -2052,11 +2197,176 @@ const updateAttendance = async (
                   </button>
                 </div>
               )}
+
+              {/* MEETING ATTENDANCE PANEL */}
+
+              {attendanceMeetingId === meeting.id && (
+                <div className="rounded-xl border border-purple-500/20 bg-gray-900/50 p-4">
+                  <div className="mb-4 flex items-center justify-between">
+                    <div>
+                      <h3 className="text-lg font-semibold text-white">
+                        Meeting Attendance
+                      </h3>
+
+                      <p className="mt-1 text-xs text-gray-400">
+                        Manage attendance for accepted meeting participants.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => loadAttendance(meeting.id)}
+                      disabled={loadingAttendance}
+                      className="rounded-lg bg-purple-600 px-3 py-2 text-sm text-white hover:bg-purple-700 disabled:opacity-50"
+                    >
+                      {loadingAttendance ? 'Refreshing...' : 'Refresh'}
+                    </button>
+                  </div>
+
+                  {loadingAttendance ? (
+                    <p className="text-sm text-gray-400">
+                      Loading attendance...
+                    </p>
+                  ) : attendanceError ? (
+                    <p className="text-sm text-red-400">
+                      {attendanceError}
+                    </p>
+                  ) : attendanceRecords.length === 0 ? (
+                    <p className="text-sm text-gray-400">
+                      No meeting participants found.
+                    </p>
+                  ) : (
+                    <>
+                      {/* ATTENDANCE SUMMARY */}
+
+                      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                        {[
+                          {
+                            label: 'Present',
+                            count: attendanceRecords.filter(
+                              (item) => item.attendance_status === 'Present'
+                            ).length,
+                          },
+                          {
+                            label: 'Absent',
+                            count: attendanceRecords.filter(
+                              (item) => item.attendance_status === 'Absent'
+                            ).length,
+                          },
+                          {
+                            label: 'Late',
+                            count: attendanceRecords.filter(
+                              (item) => item.attendance_status === 'Late'
+                            ).length,
+                          },
+                          {
+                            label: 'Unmarked',
+                            count: attendanceRecords.filter(
+                              (item) =>
+                                item.invitation_status === 'Accepted' &&
+                                !item.attendance_status
+                            ).length,
+                          },
+                        ].map((item) => (
+                          <div
+                            key={item.label}
+                            className="rounded-lg bg-gray-800 p-3"
+                          >
+                            <p className="text-xs text-gray-400">
+                              {item.label}
+                            </p>
+
+                            <p className="text-xl font-bold text-white">
+                              {item.count}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* PARTICIPANT ATTENDANCE LIST */}
+
+                      <div className="space-y-3">
+                        {attendanceRecords.map((record) => (
+                          <div
+                            key={record.participant_id}
+                            className="flex flex-col justify-between gap-3 rounded-lg bg-gray-800 p-3 sm:flex-row sm:items-center"
+                          >
+                            <div>
+                              <p className="font-medium text-white">
+                                {record.participant_name ||
+                                  record.invited_email ||
+                                  'Participant'}
+                              </p>
+
+                              <p className="text-xs text-gray-400">
+                                Invitation: {record.invitation_status}
+                              </p>
+
+                              {record.checked_in_at && (
+                                <p className="mt-1 text-xs text-gray-500">
+                                  Checked in:{' '}
+                                  {new Date(
+                                    record.checked_in_at
+                                  ).toLocaleString()}
+                                </p>
+                              )}
+                            </div>
+
+                            <select
+                              aria-label={`Attendance status for ${
+                                record.participant_name ||
+                                record.invited_email ||
+                                'participant'
+                              }`}
+                              value={record.attendance_status || ''}
+                              disabled={
+                                record.invitation_status !== 'Accepted' ||
+                                updatingAttendanceId === record.participant_id
+                              }
+                              onChange={(event) => {
+                                const value = event.target.value
+
+                                if (
+                                  value === 'Present' ||
+                                  value === 'Absent' ||
+                                  value === 'Late'
+                                ) {
+                                  updateAttendance(
+                                    meeting.id,
+                                    record.participant_id,
+                                    value
+                                  )
+                                }
+                              }}
+                              className="rounded-lg border border-gray-700 bg-gray-900 px-3 py-2 text-sm text-white disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <option value="">Unmarked</option>
+                              <option value="Present">Present</option>
+                              <option value="Absent">Absent</option>
+                              <option value="Late">Late</option>
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+
+                      <p className="mt-3 text-xs text-gray-500">
+                        Only participants who have accepted the meeting invitation can have their attendance updated.
+                      </p>
+                    </>
+                  )}
+
+                  {attendanceMessage && (
+                    <p className="mt-3 text-sm text-green-400">
+                      {attendanceMessage}
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           ))}
 
         {!loadingMeetings && filteredMeetings.length === 0 && (
-          <p className="text-center text-gray-400 py-10">
+          <p className="py-10 text-center text-gray-400">
             {search
               ? 'No meetings match your search.'
               : 'No scheduled meetings yet. Click Schedule Meeting to create your first meeting.'}
