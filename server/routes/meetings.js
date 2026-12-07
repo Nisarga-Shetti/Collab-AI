@@ -798,53 +798,69 @@ router.post('/:id/start', (req, res) => {
 // ==========================================
 // UPDATE MEETING STATUS
 // ==========================================
-
 router.patch('/:id/status', (req, res) => {
-    const allowedStatuses = ['Scheduled', 'Live', 'Completed', 'Cancelled'];
+    const meetingId = Number(req.params.id);
     const { status } = req.body;
 
-    if (!allowedStatuses.includes(status)) {
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
         return res.status(400).json({
             success: false,
-            message: 'Invalid meeting status'
+            message: 'Invalid meeting ID'
+        });
+    }
+
+    if (!['Completed', 'Cancelled'].includes(status)) {
+        return res.status(400).json({
+            success: false,
+            message: 'Only Completed or Cancelled status updates are allowed here'
         });
     }
 
     const sql = `
         UPDATE meetings
         SET status = ?
-        WHERE id = ? AND owner_user_id = ?
+        WHERE id = ?
+        AND owner_user_id = ?
+        AND (
+            (status = 'Live' AND ? = 'Completed')
+            OR
+            (status = 'Scheduled' AND ? = 'Cancelled')
+        )
     `;
 
-    db.query(sql, [status, req.params.id, req.userId], (err, result) => {
-        if (err) {
-            console.error('UPDATE MEETING STATUS ERROR:', err.message);
+    db.query(
+        sql,
+        [status, meetingId, req.userId, status, status],
+        (err, result) => {
+            if (err) {
+                console.error('UPDATE MEETING STATUS ERROR:', err.message);
 
-            return res.status(500).json({
-                success: false,
-                message: 'Could not update meeting status'
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not update meeting status'
+                });
+            }
+
+            if (result.affectedRows === 0) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'This meeting status transition is not allowed'
+                });
+            }
+
+            createNotification(
+                req.userId,
+                'Meeting Status Updated',
+                `You changed a meeting's status to "${status}".`,
+                'meeting_status_updated'
+            );
+
+            res.json({
+                success: true,
+                message: `Meeting marked as ${status}`
             });
         }
-
-        if (result.affectedRows === 0) {
-            return res.status(404).json({
-                success: false,
-                message: 'Meeting not found'
-            });
-        }
-
-        createNotification(
-            req.userId,
-            'Meeting Status Updated',
-            `You changed a meeting's status to "${status}".`,
-            'meeting_status_updated'
-        );
-
-        res.json({
-            success: true,
-            message: 'Meeting status updated successfully'
-        });
-    });
+    );
 });
 
 // ==========================================
