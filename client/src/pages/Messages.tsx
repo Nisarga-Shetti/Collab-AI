@@ -1,4 +1,3 @@
-
 import EmojiPicker from 'emoji-picker-react'
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
@@ -16,6 +15,8 @@ import {
   PhoneOff,
   Loader2,
   Trash2,
+  Mic,
+  Square
 } from 'lucide-react'
 
 const StreamCall = lazy(() =>
@@ -233,6 +234,16 @@ function Messages() {
   const [pendingFiles, setPendingFiles] = useState<File[]>([])
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+
+  // Voice message recording
+  const [isRecording, setIsRecording] = useState(false)
+  const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
+  const [audioPreview, setAudioPreview] = useState('')
+  const [recordingTime, setRecordingTime] = useState(0)
+
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const audioChunksRef = useRef<Blob[]>([])
+  const audioStreamRef = useRef<MediaStream | null>(null)
 
   const clientRef = useRef<StreamChat | null>(null)
   const channelsRef = useRef<Map<string, Channel>>(new Map())
@@ -593,6 +604,68 @@ function Messages() {
       block: 'end',
     })
   }, [selectedChat?.messages.length, activeChat])
+
+  // Start voice recording.
+  const startRecording = async () => {
+    try {
+      setError('')
+
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        throw new Error('Voice recording is not supported in this browser.')
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+      })
+
+      audioStreamRef.current = stream
+      audioChunksRef.current = []
+
+      const recorder = new MediaRecorder(stream)
+      mediaRecorderRef.current = recorder
+
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) {
+          audioChunksRef.current.push(event.data)
+        }
+      }
+
+      recorder.onstop = () => {
+        const blob = new Blob(audioChunksRef.current, {
+          type: recorder.mimeType || 'audio/webm',
+        })
+
+        setAudioBlob(blob)
+        setAudioPreview(URL.createObjectURL(blob))
+
+        stream.getTracks().forEach((track) => track.stop())
+        audioStreamRef.current = null
+      }
+
+      recorder.start()
+      setRecordingTime(0)
+      setIsRecording(true)
+    } catch (err) {
+      console.error('VOICE RECORDING ERROR:', err)
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not access your microphone.'
+      )
+    }
+  }
+
+  // Stop voice recording.
+  const stopRecording = () => {
+    const recorder = mediaRecorderRef.current
+
+    if (recorder && recorder.state === 'recording') {
+      recorder.stop()
+    }
+
+    setIsRecording(false)
+  }
 
   // Send a text message.
   const sendMessage = async () => {
