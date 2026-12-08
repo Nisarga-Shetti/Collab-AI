@@ -63,63 +63,88 @@ router.get('/', (req, res) => {
     });
 });
 
-// Create a project
+// Create a project - Admin only
 router.post('/', (req, res) => {
-    const {
-        name,
-        description,
-        progress,
-        status,
-        category,
-        team,
-        deadline
-    } = req.body;
-
-    if (!name || !name.trim()) {
-        return res.status(400).json({
-            success: false,
-            message: 'Project name is required'
-        });
-    }
-
-    const sql = `
-        INSERT INTO projects
-        (user_id, name, description, progress, status, category, team, deadline)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    const roleSql = `
+        SELECT role
+        FROM team_members
+        WHERE user_id = ?
+          AND invitation_status = 'accepted'
+        LIMIT 1
     `;
 
-    const values = [
-        req.userId,
-        name.trim(),
-        description || '',
-        progress ?? 0,
-        status || 'Planning',
-        category || 'General',
-        team || 'Not assigned',
-        deadline || null
-    ];
-
-    db.query(sql, values, (err, result) => {
-        if (err) {
-            console.error(err);
+    db.query(roleSql, [req.userId], (roleErr, roleRows) => {
+        if (roleErr) {
+            console.error(roleErr);
             return res.status(500).json({
                 success: false,
-                message: 'Could not create project'
+                message: 'Could not verify user role'
             });
         }
 
-        createNotification(
-            req.userId,
-            result.insertId,
-            'Project Created',
-            `You created a new project: "${name.trim()}".`,
-            'project_created'
-        );
+        if (roleRows.length === 0 || roleRows[0].role !== 'Admin') {
+            return res.status(403).json({
+                success: false,
+                message: 'Only Admin can create projects'
+            });
+        }
 
-        res.status(201).json({
-            success: true,
-            message: 'Project created successfully',
-            id: result.insertId
+        const {
+            name,
+            description,
+            progress,
+            status,
+            category,
+            team,
+            deadline
+        } = req.body;
+
+        if (!name || !name.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Project name is required'
+            });
+        }
+
+        const sql = `
+            INSERT INTO projects
+            (user_id, name, description, progress, status, category, team, deadline)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `;
+
+        const values = [
+            req.userId,
+            name.trim(),
+            description || '',
+            progress ?? 0,
+            status || 'Planning',
+            category || 'General',
+            team || 'Not assigned',
+            deadline || null
+        ];
+
+        db.query(sql, values, (err, result) => {
+            if (err) {
+                console.error(err);
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not create project'
+                });
+            }
+
+            createNotification(
+                req.userId,
+                result.insertId,
+                'Project Created',
+                `You created a new project: "${name.trim()}".`,
+                'project_created'
+            );
+
+            res.status(201).json({
+                success: true,
+                message: 'Project created successfully',
+                id: result.insertId
+            });
         });
     });
 });
