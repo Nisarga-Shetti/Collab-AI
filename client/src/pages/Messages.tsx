@@ -16,7 +16,9 @@ import {
   Loader2,
   Trash2,
   Mic,
-  Square
+  Square,
+  X,
+  AudioLines,
 } from 'lucide-react'
 
 const StreamCall = lazy(() =>
@@ -52,9 +54,10 @@ type Contact = {
 }
 
 type ChatAttachment = {
-  type: 'image' | 'file'
+  type: 'image' | 'file' | 'audio'
   url: string
   name: string
+  mimeType?: string
 }
 
 type ChatMessage = {
@@ -83,6 +86,10 @@ type Chat = {
 
 type CallMode = 'voice' | 'video'
 
+type AudioAttachment = {
+  mime_type?: string
+}
+
 const avatarColors = [
   'bg-pink-600',
   'bg-blue-600',
@@ -90,6 +97,10 @@ const avatarColors = [
   'bg-violet-600',
   'bg-orange-600',
 ]
+
+function getAttachmentMimeType(attachment: unknown): string | undefined {
+  return (attachment as AudioAttachment | null)?.mime_type
+}
 
 function toTimestampMs(value: unknown): number {
   if (value === undefined || value === null || value === '') {
@@ -169,6 +180,15 @@ function getInitials(name: string) {
     .join('')
 }
 
+function formatDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60)
+  const remainingSeconds = seconds % 60
+
+  return `${String(minutes).padStart(2, '0')}:${String(
+    remainingSeconds
+  ).padStart(2, '0')}`
+}
+
 function mapMessages(
   messages: NonNullable<Channel['messagePaginator']['items']>,
   currentUserId: string,
@@ -195,9 +215,12 @@ function mapMessages(
           type:
             attachment.type === 'image'
               ? 'image' as const
-              : 'file' as const,
+              : attachment.type === 'audio'
+                ? 'audio' as const
+                : 'file' as const,
           url: attachment.image_url || attachment.asset_url || '',
           name: attachment.title || 'Attachment',
+          mimeType: getAttachmentMimeType(attachment),
         }))
         .filter((attachment) => Boolean(attachment.url)),
     }
@@ -235,11 +258,11 @@ function Messages() {
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [showEmojiPicker, setShowEmojiPicker] = useState(false)
 
-  // Voice message recording
   const [isRecording, setIsRecording] = useState(false)
   const [audioBlob, setAudioBlob] = useState<Blob | null>(null)
   const [audioPreview, setAudioPreview] = useState('')
   const [recordingTime, setRecordingTime] = useState(0)
+  const [sendingVoice, setSendingVoice] = useState(false)
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
@@ -249,6 +272,22 @@ function Messages() {
   const channelsRef = useRef<Map<string, Channel>>(new Map())
   const bottomRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    return () => {
+      if (audioPreview) {
+        URL.revokeObjectURL(audioPreview)
+      }
+    }
+  }, [audioPreview])
+
+  useEffect(() => {
+    return () => {
+      audioStreamRef.current?.getTracks().forEach((track) => {
+        track.stop()
+      })
+    }
+  }, [])
 
   // Load authenticated user and Stream Chat conversations.
   useEffect(() => {
@@ -305,10 +344,7 @@ function Messages() {
         const client = new StreamChat(tokenData.apiKey)
         connectedClient = client
 
-        await client.connectUser(
-          { id: userId },
-          tokenData.token
-        )
+        await client.connectUser({ id: userId }, tokenData.token)
 
         if (cancelled) {
           await client.disconnectUser()
@@ -344,16 +380,12 @@ function Messages() {
           if (!contact.id || contact.id === userId) continue
 
           try {
-            const channel = client.channel(
-              'messaging',
-              undefined,
-              {
-                members: [
-                  { user_id: userId },
-                  { user_id: contact.id },
-                ],
-              }
-            )
+            const channel = client.channel('messaging', undefined, {
+              members: [
+                { user_id: userId },
+                { user_id: contact.id },
+              ],
+            })
 
             await channel.watch({ presence: true })
 
@@ -375,9 +407,6 @@ function Messages() {
               }
             })
 
-            if (cancelled) return
-
-            // Listen for online/offline changes.
             channel.on('user.presence.changed', (event) => {
               if (!event.user || event.user.id !== contact.id) return
 
@@ -396,7 +425,6 @@ function Messages() {
               )
             })
 
-            // Listen for read receipts.
             channel.on('message.read', (event) => {
               const readerId = event.user?.id
 
@@ -430,7 +458,6 @@ function Messages() {
               )
             })
 
-            // Listen for incoming messages.
             channel.on('message.new', (event) => {
               const incoming = event.message
 
@@ -453,9 +480,12 @@ function Messages() {
                     type:
                       item.type === 'image'
                         ? 'image' as const
-                        : 'file' as const,
+                        : item.type === 'audio'
+                          ? 'audio' as const
+                          : 'file' as const,
                     url: item.image_url || item.asset_url || '',
                     name: item.title || 'Attachment',
+                    mimeType: getAttachmentMimeType(item),
                   }))
                   .filter((item) => Boolean(item.url)),
               }
@@ -473,7 +503,13 @@ function Messages() {
                   return {
                     ...chat,
                     messages: [...chat.messages, newMessage],
-                    preview: newMessage.text || 'Attachment',
+                    preview:
+                      newMessage.text ||
+                      (newMessage.attachments.some(
+                        (item) => item.type === 'audio'
+                      )
+                        ? 'Voice message'
+                        : 'Attachment'),
                     time: newMessage.time,
                     unreadCount:
                       newMessage.own ||
@@ -485,7 +521,6 @@ function Messages() {
               )
             })
 
-            // Listen for deleted messages from Stream.
             channel.on('message.deleted', (event) => {
               const deletedId = event.message?.id
 
@@ -511,9 +546,7 @@ function Messages() {
               channel.state.members
             ).find((member) => member.user?.id === contact.id)
 
-            const contactOnline = Boolean(
-              contactMember?.user?.online
-            )
+            const contactOnline = Boolean(contactMember?.user?.online)
 
             const contactLastSeen = contactOnline
               ? ''
@@ -542,9 +575,13 @@ function Messages() {
               lastSeen: contactLastSeen,
               preview:
                 latestMessage?.text ||
-                (latestMessage?.attachments.length
-                  ? 'Attachment'
-                  : 'Start a conversation'),
+                (latestMessage?.attachments.some(
+                  (item) => item.type === 'audio'
+                )
+                  ? 'Voice message'
+                  : latestMessage?.attachments.length
+                    ? 'Attachment'
+                    : 'Start a conversation'),
               time: latestMessage?.time || '',
               messages,
               unreadCount: channel.countUnread(),
@@ -593,11 +630,8 @@ function Messages() {
     }
   }, [getToken, userId])
 
-  const selectedChat = chats.find(
-    (chat) => chat.id === activeChat
-  )
+  const selectedChat = chats.find((chat) => chat.id === activeChat)
 
-  // Scroll to the latest message.
   useEffect(() => {
     bottomRef.current?.scrollIntoView({
       behavior: 'smooth',
@@ -605,14 +639,39 @@ function Messages() {
     })
   }, [selectedChat?.messages.length, activeChat])
 
+  // Voice recording timer.
+  useEffect(() => {
+    if (!isRecording) return
+
+    const interval = window.setInterval(() => {
+      setRecordingTime((current) => current + 1)
+    }, 1000)
+
+    return () => window.clearInterval(interval)
+  }, [isRecording])
+
   // Start voice recording.
   const startRecording = async () => {
     try {
       setError('')
 
       if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-        throw new Error('Voice recording is not supported in this browser.')
+        throw new Error(
+          'Voice recording is not supported in this browser.'
+        )
       }
+
+      if (!activeChat) {
+        throw new Error('Please select a conversation first.')
+      }
+
+      if (audioPreview) {
+        URL.revokeObjectURL(audioPreview)
+      }
+
+      setAudioPreview('')
+      setAudioBlob(null)
+      setRecordingTime(0)
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
@@ -621,7 +680,20 @@ function Messages() {
       audioStreamRef.current = stream
       audioChunksRef.current = []
 
-      const recorder = new MediaRecorder(stream)
+      const preferredTypes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+      ]
+
+      const supportedType = preferredTypes.find((type) =>
+        MediaRecorder.isTypeSupported(type)
+      )
+
+      const recorder = supportedType
+        ? new MediaRecorder(stream, { mimeType: supportedType })
+        : new MediaRecorder(stream)
+
       mediaRecorderRef.current = recorder
 
       recorder.ondataavailable = (event) => {
@@ -635,15 +707,18 @@ function Messages() {
           type: recorder.mimeType || 'audio/webm',
         })
 
-        setAudioBlob(blob)
-        setAudioPreview(URL.createObjectURL(blob))
+        if (blob.size > 0) {
+          setAudioBlob(blob)
+          setAudioPreview(URL.createObjectURL(blob))
+        } else {
+          setError('No audio was recorded. Please try again.')
+        }
 
         stream.getTracks().forEach((track) => track.stop())
         audioStreamRef.current = null
       }
 
       recorder.start()
-      setRecordingTime(0)
       setIsRecording(true)
     } catch (err) {
       console.error('VOICE RECORDING ERROR:', err)
@@ -653,6 +728,13 @@ function Messages() {
           ? err.message
           : 'Could not access your microphone.'
       )
+
+      audioStreamRef.current?.getTracks().forEach((track) => {
+        track.stop()
+      })
+
+      audioStreamRef.current = null
+      setIsRecording(false)
     }
   }
 
@@ -665,6 +747,150 @@ function Messages() {
     }
 
     setIsRecording(false)
+  }
+
+  // Cancel voice recording or preview.
+  const cancelVoiceMessage = () => {
+    if (mediaRecorderRef.current?.state === 'recording') {
+      mediaRecorderRef.current.stop()
+    }
+
+    audioStreamRef.current?.getTracks().forEach((track) => {
+      track.stop()
+    })
+
+    audioStreamRef.current = null
+    mediaRecorderRef.current = null
+    audioChunksRef.current = []
+
+    if (audioPreview) {
+      URL.revokeObjectURL(audioPreview)
+    }
+
+    setAudioBlob(null)
+    setAudioPreview('')
+    setRecordingTime(0)
+    setIsRecording(false)
+    setError('')
+  }
+
+  // Send recorded voice message.
+  const sendVoiceMessage = async () => {
+    if (!audioBlob || !activeChat || sendingVoice) return
+
+    const channel = channelsRef.current.get(activeChat)
+
+    if (!channel) {
+      setError('Conversation is not connected. Please refresh the page.')
+      return
+    }
+
+    try {
+      setSendingVoice(true)
+      setError('')
+
+      const extension = audioBlob.type.includes('mp4') ? 'm4a' : 'webm'
+
+      const audioFile = new File(
+        [audioBlob],
+        `voice-message-${Date.now()}.${extension}`,
+        {
+          type: audioBlob.type || 'audio/webm',
+        }
+      )
+
+      if (audioFile.size > 25 * 1024 * 1024) {
+        throw new Error('Voice message exceeds the 25 MB limit.')
+      }
+
+      const uploadResult = await channel.uploadFile({
+        file: audioFile,
+      })
+
+      if (!uploadResult.file) {
+        throw new Error('Could not upload the voice message.')
+      }
+
+      const response = await channel.sendMessage({
+        message: {
+          text: '',
+          attachments: [
+            {
+              type: 'audio',
+              asset_url: audioFileUrl,
+              title: 'Voice message',
+              custom: {
+                mimeType: audioBlob.type || 'audio/webm',
+                duration: recordingTime,
+                fileSize: audioFile.size,
+              },
+            },
+          ],
+        },
+      })
+
+      const sent = response.message
+
+      const newMessage: ChatMessage = {
+        id: sent.id || String(Date.now()),
+        text: sent.text || '',
+        time: formatTime(sent.created_at),
+        own: true,
+        seen: false,
+        createdAt: sent.created_at,
+        attachments: (sent.attachments || [])
+          .map((item) => ({
+            type:
+              item.type === 'image'
+                ? 'image' as const
+                : item.type === 'audio'
+                  ? 'audio' as const
+                  : 'file' as const,
+            url: item.image_url || item.asset_url || '',
+            name: item.title || 'Voice message',
+            mimeType: getAttachmentMimeType(item),
+          }))
+          .filter((item) => Boolean(item.url)),
+      }
+
+      setChats((current) =>
+        current.map((chat) =>
+          chat.id === activeChat
+            ? {
+                ...chat,
+                messages: [
+                  ...chat.messages.filter(
+                    (item) => item.id !== newMessage.id
+                  ),
+                  newMessage,
+                ],
+                preview: 'Voice message',
+                time: newMessage.time,
+              }
+            : chat
+        )
+      )
+
+      if (audioPreview) {
+        URL.revokeObjectURL(audioPreview)
+      }
+
+      setAudioBlob(null)
+      setAudioPreview('')
+      setRecordingTime(0)
+      setIsRecording(false)
+      setShowEmojiPicker(false)
+    } catch (err) {
+      console.error('VOICE MESSAGE ERROR:', err)
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not send the voice message.'
+      )
+    } finally {
+      setSendingVoice(false)
+    }
   }
 
   // Send a text message.
@@ -817,9 +1043,12 @@ function Messages() {
             type:
               item.type === 'image'
                 ? 'image' as const
-                : 'file' as const,
+                : item.type === 'audio'
+                  ? 'audio' as const
+                  : 'file' as const,
             url: item.image_url || item.asset_url || '',
             name: item.title || 'Attachment',
+            mimeType: getAttachmentMimeType(item),
           }))
           .filter((item) => Boolean(item.url)),
       }
@@ -885,7 +1114,6 @@ function Messages() {
     try {
       setError('')
 
-      // Stream Chat expects the message ID directly, not { id: messageId }.
       await client.deleteMessage(
         { id: messageId },
         { hard: true }
@@ -903,33 +1131,33 @@ function Messages() {
             : chat
         )
       )
-      } catch (err) {
-        console.error('DELETE MESSAGE ERROR:', err)
+    } catch (err) {
+      console.error('DELETE MESSAGE ERROR:', err)
 
-        const errorMessage =
-          err instanceof Error ? err.message : String(err)
+      const errorMessage =
+        err instanceof Error ? err.message : String(err)
 
-        if (errorMessage.includes('has been deleted')) {
-          setChats((currentChats) =>
-            currentChats.map((chat) =>
-              chat.id === activeChat
-                ? {
-                    ...chat,
-                    messages: chat.messages.filter(
-                      (msg) => msg.id !== messageId
-                    ),
-                  }
-                : chat
-            )
+      if (errorMessage.includes('has been deleted')) {
+        setChats((currentChats) =>
+          currentChats.map((chat) =>
+            chat.id === activeChat
+              ? {
+                  ...chat,
+                  messages: chat.messages.filter(
+                    (msg) => msg.id !== messageId
+                  ),
+                }
+              : chat
           )
+        )
 
-          setError('')
-          return
-        }
-
-        setError(`Delete failed: ${errorMessage}`)
+        setError('')
+        return
       }
+
+      setError(`Delete failed: ${errorMessage}`)
     }
+  }
 
   // Start a direct voice or video call.
   const startCall = async (mode: CallMode) => {
@@ -1021,6 +1249,8 @@ function Messages() {
               <button
                 key={chat.id}
                 onClick={async () => {
+                  if (isRecording) stopRecording()
+
                   setActiveChat(chat.id)
                   activeChatRef.current = chat.id
                   setIsOtherTyping(false)
@@ -1227,7 +1457,7 @@ function Messages() {
                         </div>
                       )}
 
-                      {/* Uploaded images and files */}
+                      {/* Uploaded images, files and voice messages */}
                       {msg.attachments.map((attachment, index) => (
                         <div
                           key={`${msg.id}-${index}`}
@@ -1245,6 +1475,31 @@ function Messages() {
                                 className="max-w-full max-h-64 rounded-xl object-contain"
                               />
                             </a>
+                          ) : attachment.type === 'audio' ? (
+                            <div className="flex items-center gap-2 p-3 rounded-xl bg-[#211a30] border border-violet-500/20 min-w-[220px]">
+                              <AudioLines
+                                size={20}
+                                className="text-violet-400 shrink-0"
+                              />
+
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs text-gray-300 mb-1">
+                                  Voice message
+                                </p>
+
+                                <audio
+                                  controls
+                                  preload="metadata"
+                                  className="w-full h-9"
+                                >
+                                  <source
+                                    src={attachment.url}
+                                    type={attachment.mimeType || undefined}
+                                  />
+                                  Your browser does not support audio playback.
+                                </audio>
+                              </div>
+                            </div>
                           ) : (
                             <a
                               href={attachment.url}
@@ -1316,6 +1571,7 @@ function Messages() {
 
               {/* Message composer */}
               <div className="p-4 border-t border-white/10 relative">
+
                 {showEmojiPicker && (
                   <div className="absolute bottom-20 right-14 z-50 shadow-2xl">
                     <EmojiPicker
@@ -1328,6 +1584,77 @@ function Messages() {
                       searchPlaceHolder="Search emoji..."
                       previewConfig={{ showPreview: false }}
                     />
+                  </div>
+                )}
+
+                {/* Voice recording preview */}
+                {(isRecording || audioPreview) && (
+                  <div className="mb-3 p-3 rounded-xl bg-violet-600/10 border border-violet-500/30 flex flex-wrap items-center gap-3">
+                    {isRecording ? (
+                      <>
+                        <span className="w-3 h-3 rounded-full bg-red-500 animate-pulse" />
+
+                        <span className="text-sm text-white">
+                          Recording voice...
+                        </span>
+
+                        <span className="text-sm text-violet-300 font-mono">
+                          {formatDuration(recordingTime)}
+                        </span>
+
+                        <button
+                          onClick={stopRecording}
+                          className="ml-auto flex items-center gap-2 px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs"
+                          type="button"
+                        >
+                          <Square size={14} />
+                          Stop
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <AudioLines size={20} className="text-violet-400" />
+
+                        <span className="text-sm text-white">
+                          Voice message preview
+                        </span>
+
+                        <span className="text-xs text-gray-400 font-mono">
+                          {formatDuration(recordingTime)}
+                        </span>
+
+                        <audio
+                          controls
+                          src={audioPreview}
+                          className="w-full h-9"
+                        />
+
+                        <button
+                          onClick={cancelVoiceMessage}
+                          disabled={sendingVoice}
+                          className="p-2 rounded-lg text-red-400 hover:bg-red-500/10 disabled:opacity-40"
+                          title="Discard recording"
+                          type="button"
+                        >
+                          <X size={18} />
+                        </button>
+
+                        <button
+                          onClick={() => void sendVoiceMessage()}
+                          disabled={sendingVoice || !audioBlob}
+                          className="ml-auto flex items-center gap-2 px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs disabled:opacity-40"
+                          type="button"
+                        >
+                          {sendingVoice ? (
+                            <Loader2 size={15} className="animate-spin" />
+                          ) : (
+                            <Send size={15} />
+                          )}
+
+                          {sendingVoice ? 'Sending...' : 'Send voice'}
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1364,10 +1691,16 @@ function Messages() {
                 )}
 
                 <div className="flex items-center gap-2 bg-[#1b1528] border border-white/10 rounded-xl p-2">
+
                   {/* Attachment picker */}
                   <button
                     onClick={() => fileInputRef.current?.click()}
-                    disabled={uploadingFiles || sending}
+                    disabled={
+                      uploadingFiles ||
+                      sending ||
+                      isRecording ||
+                      Boolean(audioPreview)
+                    }
                     className="p-2 text-gray-400 hover:text-violet-300 disabled:opacity-40"
                     title="Attach files or photos"
                     type="button"
@@ -1393,9 +1726,10 @@ function Messages() {
                     }}
                   />
 
-                  {/* Message input with typing event */}
+                  {/* Message input */}
                   <input
                     value={message}
+                    disabled={isRecording || Boolean(audioPreview)}
                     onChange={(e) => {
                       const value = e.target.value
                       setMessage(value)
@@ -1422,7 +1756,7 @@ function Messages() {
                       }
                     }}
                     placeholder="Write your message..."
-                    className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-gray-500"
+                    className="flex-1 min-w-0 bg-transparent outline-none text-sm text-white placeholder:text-gray-500 disabled:opacity-40"
                   />
 
                   {/* Emoji button */}
@@ -1430,16 +1764,35 @@ function Messages() {
                     onClick={() =>
                       setShowEmojiPicker((current) => !current)
                     }
+                    disabled={isRecording || Boolean(audioPreview)}
                     className={`p-2 transition ${
                       showEmojiPicker
                         ? 'text-violet-400'
                         : 'text-gray-400 hover:text-violet-300'
-                    }`}
+                    } disabled:opacity-40`}
                     title="Choose emoji"
                     type="button"
                   >
                     <Smile size={19} />
                   </button>
+
+                  {/* Voice recording button */}
+                  {!message.trim() && pendingFiles.length === 0 && (
+                    <button
+                      onClick={() => void startRecording()}
+                      disabled={
+                        isRecording ||
+                        Boolean(audioPreview) ||
+                        sendingVoice ||
+                        uploadingFiles
+                      }
+                      className="p-2 rounded-lg text-gray-400 hover:text-violet-300 hover:bg-violet-600/10 disabled:opacity-40 transition"
+                      title="Record voice message"
+                      type="button"
+                    >
+                      <Mic size={19} />
+                    </button>
+                  )}
 
                   {/* Send message or attachments */}
                   <button
@@ -1451,17 +1804,16 @@ function Messages() {
                     disabled={
                       (!message.trim() && pendingFiles.length === 0) ||
                       sending ||
-                      uploadingFiles
+                      uploadingFiles ||
+                      isRecording ||
+                      Boolean(audioPreview)
                     }
                     className="p-3 rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-40 disabled:cursor-not-allowed transition"
                     title="Send message"
                     type="button"
                   >
                     {uploadingFiles || sending ? (
-                      <Loader2
-                        size={17}
-                        className="animate-spin"
-                      />
+                      <Loader2 size={17} className="animate-spin" />
                     ) : (
                       <Send size={17} />
                     )}
@@ -1469,7 +1821,7 @@ function Messages() {
                 </div>
 
                 <p className="text-[10px] text-gray-500 mt-2 text-center">
-                  Press Enter to send a message
+                  Press Enter to send a message or use the microphone to record a voice message.
                 </p>
               </div>
             </>
