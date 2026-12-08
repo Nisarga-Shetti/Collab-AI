@@ -114,7 +114,7 @@ router.get('/', (req, res) => {
             res.json({
                 success: true,
                 count: results.length,
-                role: member.role,
+                role: members[0].role,
                 projects: results
             });
         });
