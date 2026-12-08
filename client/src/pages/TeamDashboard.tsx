@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from 'react'
 import {
   ResponsiveContainer,
@@ -36,6 +37,7 @@ type Task = {
   assigned_to: string | null
   status: 'To Do' | 'In Progress' | 'Completed'
   priority: 'Low' | 'Medium' | 'High'
+  due_date: string | null
 }
 
 type TeamMember = {
@@ -110,12 +112,14 @@ export default function TeamDashboard() {
         throw new Error(activityData.message || 'Could not load activities')
       }
 
-      setTasks(taskData.tasks || [])
-
       if (taskData.role?.toLowerCase() !== 'admin') {
+        setTasks([])
+        setMembers([])
+        setActivities([])
         throw new Error('Only Admins can access the Team Activity Dashboard.')
       }
 
+      setTasks(taskData.tasks || [])
       setMembers(memberData.members || [])
       setActivities(activityData.activities || [])
 
@@ -157,6 +161,29 @@ export default function TeamDashboard() {
   const totalMembers = members.length
   const totalActivities = activities.length
 
+  // OVERDUE TASK STATISTICS
+  const today = new Date()
+
+  const todayString = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0')
+  ].join('-')
+
+  const overdueTasks = tasks.filter(task => {
+    if (!task.due_date || task.status === 'Completed') {
+      return false
+    }
+
+    return String(task.due_date).slice(0, 10) < todayString
+  })
+
+  const overdueCount = overdueTasks.length
+
+  const overduePercentage = totalTasks > 0
+    ? Math.round((overdueCount / totalTasks) * 100)
+    : 0
+
   // MEMBER WORKLOAD
   const memberWorkload = members.map(member => {
     const assignedTasks = tasks.filter(
@@ -175,12 +202,21 @@ export default function TeamDashboard() {
       task => task.status === 'To Do'
     ).length
 
+    const memberOverdue = assignedTasks.filter(task => {
+      if (!task.due_date || task.status === 'Completed') {
+        return false
+      }
+
+      return String(task.due_date).slice(0, 10) < todayString
+    }).length
+
     return {
       ...member,
       total: assignedTasks.length,
       completed,
       inProgress,
-      pending
+      pending,
+      overdue: memberOverdue
     }
   })
 
@@ -202,8 +238,7 @@ export default function TeamDashboard() {
     member => member.pending > 0
   ).length
 
-    // TEAM PERFORMANCE ANALYTICS
-
+  // TEAM PERFORMANCE ANALYTICS
   const memberCompletionData = memberWorkload.map(member => ({
     name: member.name,
     completed: member.completed,
@@ -366,8 +401,9 @@ export default function TeamDashboard() {
       )}
 
       {/* SUMMARY CARDS */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
 
+        {/* TOTAL MEMBERS */}
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-gray-400">Total Team Members</p>
@@ -381,6 +417,7 @@ export default function TeamDashboard() {
           </p>
         </div>
 
+        {/* TOTAL TASKS */}
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-gray-400">Total Tasks</p>
@@ -394,6 +431,7 @@ export default function TeamDashboard() {
           </p>
         </div>
 
+        {/* COMPLETED TASKS */}
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-gray-400">Completed Tasks</p>
@@ -407,6 +445,7 @@ export default function TeamDashboard() {
           </p>
         </div>
 
+        {/* RECENT ACTIVITIES */}
         <div className="rounded-xl border border-purple-500/20 bg-[#171326] p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-gray-400">Recent Activities</p>
@@ -417,6 +456,20 @@ export default function TeamDashboard() {
           </h2>
           <p className="mt-2 text-xs text-gray-500">
             Latest recorded actions
+          </p>
+        </div>
+
+        {/* OVERDUE TASKS */}
+        <div className="rounded-xl border border-red-500/20 bg-[#171326] p-5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-gray-400">Overdue Tasks</p>
+            <AlertCircle className="text-red-400" size={23} />
+          </div>
+          <h2 className="mt-3 text-3xl font-bold text-red-400">
+            {overdueCount}
+          </h2>
+          <p className="mt-2 text-xs text-gray-500">
+            {overduePercentage}% of all tasks are overdue
           </p>
         </div>
 
@@ -621,6 +674,9 @@ export default function TeamDashboard() {
                     </span>
                     <span className="text-yellow-400">
                       Pending: {member.pending}
+                    </span>
+                    <span className="text-red-400">
+                      Overdue: {member.overdue}
                     </span>
                   </div>
 
