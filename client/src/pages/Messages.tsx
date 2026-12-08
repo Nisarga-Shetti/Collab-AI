@@ -346,7 +346,6 @@ function Messages() {
 
             await channel.watch({ presence: true })
 
-            // Listen for the other user's typing status.
             channel.on('typing.start', (event) => {
               if (
                 event.user?.id === contact.id &&
@@ -475,9 +474,28 @@ function Messages() {
               )
             })
 
+            // Listen for deleted messages from Stream.
+            channel.on('message.deleted', (event) => {
+              const deletedId = event.message?.id
+
+              if (!deletedId) return
+
+              setChats((currentChats) =>
+                currentChats.map((chat) =>
+                  chat.id === contact.id
+                    ? {
+                        ...chat,
+                        messages: chat.messages.filter(
+                          (msg) => msg.id !== deletedId
+                        ),
+                      }
+                    : chat
+                )
+              )
+            })
+
             channelsRef.current.set(contact.id, channel)
 
-            // Read initial presence from channel members.
             const contactMember = Object.values(
               channel.state.members
             ).find((member) => member.user?.id === contact.id)
@@ -490,7 +508,6 @@ function Messages() {
               ? ''
               : formatLastSeen(contactMember?.user?.last_active)
 
-            // Read the other user's initial read state.
             const initialReadState = channel.state.read[contact.id]
             const initialReadTime = toTimestampMs(
               initialReadState?.last_read
@@ -795,7 +812,8 @@ function Messages() {
     try {
       setError('')
 
-      await client.deleteMessage({ id: messageId })
+      // Stream Chat expects the message ID directly, not { id: messageId }.
+      await client.deleteMessage(messageId)
 
       setChats((currentChats) =>
         currentChats.map((chat) =>
@@ -810,8 +828,14 @@ function Messages() {
         )
       )
     } catch (err) {
-      console.error('DELETE MESSAGE ERROR:', err)
-      setError('Could not delete message. Please try again.')
+      console.error('DELETE MESSAGE ERROR DETAILS:', err)
+
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : 'Unknown Stream Chat error'
+
+      setError(`Delete failed: ${errorMessage}`)
     }
   }
 
@@ -864,7 +888,6 @@ function Messages() {
 
         {/* Conversation list */}
         <aside className="w-full lg:w-80 shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col">
-
           <div className="p-5 border-b border-white/10">
             <div className="flex justify-between items-center mb-5">
               <div>
@@ -896,7 +919,6 @@ function Messages() {
           </div>
 
           <div className="flex-1 overflow-y-auto p-3 space-y-1">
-
             {loading && (
               <p className="text-center text-sm text-gray-400 py-8">
                 Connecting to chat...
@@ -915,7 +937,11 @@ function Messages() {
                   const channel = channelsRef.current.get(chat.id)
 
                   if (channel) {
-                    await channel.markRead()
+                    try {
+                      await channel.markRead()
+                    } catch (err) {
+                      console.error('MARK READ ERROR:', err)
+                    }
                   }
 
                   setChats((currentChats) =>
@@ -991,7 +1017,6 @@ function Messages() {
 
         {/* Active conversation */}
         <section className="flex-1 min-w-0 flex flex-col">
-
           {selectedChat ? (
             <>
               <header className="h-[76px] px-5 border-b border-white/10 flex items-center justify-between shrink-0">
@@ -1083,7 +1108,6 @@ function Messages() {
 
               {/* Message history */}
               <div className="flex-1 overflow-y-auto p-5 space-y-5">
-
                 <div className="text-center">
                   <span className="text-[11px] text-gray-500 bg-white/5 px-3 py-1 rounded-full">
                     Conversation
@@ -1163,8 +1187,9 @@ function Messages() {
                               onClick={() =>
                                 void deleteMessage(msg.id, userId || '')
                               }
-                              className="text-gray-500 hover:text-red-400 transition opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                              className="text-gray-500 hover:text-red-400 transition opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100"
                               title="Delete message"
+                              aria-label="Delete message"
                               type="button"
                             >
                               <Trash2 size={13} />
@@ -1199,7 +1224,6 @@ function Messages() {
 
               {/* Message composer */}
               <div className="p-4 border-t border-white/10 relative">
-
                 {showEmojiPicker && (
                   <div className="absolute bottom-20 right-14 z-50 shadow-2xl">
                     <EmojiPicker
@@ -1248,7 +1272,6 @@ function Messages() {
                 )}
 
                 <div className="flex items-center gap-2 bg-[#1b1528] border border-white/10 rounded-xl p-2">
-
                   {/* Attachment picker */}
                   <button
                     onClick={() => fileInputRef.current?.click()}
@@ -1384,7 +1407,6 @@ function Messages() {
       {activeCall && (
         <div className="fixed inset-0 z-[100] bg-[#090611]/95 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
           <div className="w-full max-w-5xl h-[85vh] max-h-[850px] rounded-2xl overflow-hidden border border-violet-500/30 bg-[#100c1d] flex flex-col shadow-2xl shadow-violet-950/40">
-
             <div className="h-16 px-5 flex items-center justify-between border-b border-white/10 shrink-0">
               <div>
                 <h3 className="font-semibold text-white">
