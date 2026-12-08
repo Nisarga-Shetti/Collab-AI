@@ -60,6 +60,7 @@ const columns = [
 
 function Tasks() {
   const { getToken } = useAuth()
+
   async function getAuthHeaders(includeJson = false) {
     const token = await getToken()
 
@@ -76,13 +77,17 @@ function Tasks() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
+  const [userRole, setUserRole] = useState('')
+
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
+
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
+
   const [selectedTask, setSelectedTask] = useState<Task | null>(null)
   const [comments, setComments] = useState<Comment[]>([])
   const [newComment, setNewComment] = useState('')
@@ -97,7 +102,8 @@ function Tasks() {
   const [status, setStatus] = useState<Task['status']>('To Do')
   const [dueDate, setDueDate] = useState('')
 
-  
+  const isAdmin = userRole.toLowerCase() === 'admin'
+
   async function loadData() {
     try {
       setLoading(true)
@@ -105,15 +111,20 @@ function Tasks() {
 
       const token = await getToken()
 
-      const headers: Record<string, string> = token
-        ? { Authorization: `Bearer ${token}` }
-        : {}
+      if (!token) {
+        throw new Error('Please sign in to continue.')
+      }
 
-      const [taskResponse, projectResponse, teamResponse] = await Promise.all([
-        fetch(`${API}/tasks`, { headers }),
-        fetch(`${API}/projects`, { headers }),
-        fetch(`${API}/team`, { headers }),
-      ])
+      const headers = {
+        Authorization: `Bearer ${token}`,
+      }
+
+      const [taskResponse, projectResponse, teamResponse] =
+        await Promise.all([
+          fetch(`${API}/tasks`, { headers }),
+          fetch(`${API}/projects`, { headers }),
+          fetch(`${API}/team`, { headers }),
+        ])
 
       if (!taskResponse.ok || !projectResponse.ok || !teamResponse.ok) {
         throw new Error('Unable to load tasks, projects, or team members')
@@ -124,9 +135,9 @@ function Tasks() {
       const teamData = await teamResponse.json()
 
       setTasks(taskData.tasks || [])
+      setUserRole(taskData.role || '')
       setProjects(projectData.projects || [])
       setTeamMembers(teamData.members || [])
-
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Something went wrong'
@@ -144,7 +155,9 @@ function Tasks() {
     return tasks.filter((task) => {
       const matchesSearch =
         task.title.toLowerCase().includes(search.toLowerCase()) ||
-        (task.project_name || '').toLowerCase().includes(search.toLowerCase())
+        (task.project_name || '')
+          .toLowerCase()
+          .includes(search.toLowerCase())
 
       const matchesFilter =
         filter === 'All' || task.priority === filter
@@ -153,9 +166,17 @@ function Tasks() {
     })
   }, [tasks, search, filter])
 
-  const todoCount = tasks.filter(t => t.status === 'To Do').length
-  const progressCount = tasks.filter(t => t.status === 'In Progress').length
-  const completedCount = tasks.filter(t => t.status === 'Completed').length
+  const todoCount = tasks.filter(
+    (task) => task.status === 'To Do'
+  ).length
+
+  const progressCount = tasks.filter(
+    (task) => task.status === 'In Progress'
+  ).length
+
+  const completedCount = tasks.filter(
+    (task) => task.status === 'Completed'
+  ).length
 
   function resetForm() {
     setTitle('')
@@ -170,100 +191,120 @@ function Tasks() {
   }
 
   function openTaskDetails(task: Task) {
-  setSelectedTask(task)
-  setNewComment('')
-  setComments([])
-  loadComments(task.id)
-}
+    setSelectedTask(task)
+    setNewComment('')
+    setComments([])
+    loadComments(task.id)
+  }
 
   function closeTaskDetails() {
     setSelectedTask(null)
+    setComments([])
+    setNewComment('')
   }
 
   async function loadComments(taskId: number) {
-  try {
-    setCommentsLoading(true)
+    try {
+      setCommentsLoading(true)
 
-    const headers = await getAuthHeaders()
-    const response = await fetch(`${API}/tasks/${taskId}/comments`, { headers })
-    const result = await response.json()
+      const headers = await getAuthHeaders()
 
-    if (!response.ok) {
-      throw new Error(result.message || 'Unable to load comments')
-    }
+      const response = await fetch(
+        `${API}/tasks/${taskId}/comments`,
+        { headers }
+      )
 
-    setComments(result.comments || [])
-  } catch (err) {
-    setError(err instanceof Error ? err.message : 'Unable to load comments')
-  } finally {
-    setCommentsLoading(false)
-  }
-}
+      const result = await response.json()
 
-async function addComment() {
-  if (!selectedTask || !newComment.trim()) {
-    return
-  }
-
-  try {
-    setCommentSaving(true)
-
-    const response = await fetch(
-      `${API}/tasks/${selectedTask.id}/comments`,
-      {
-        method: 'POST',
-        headers: await getAuthHeaders(true),
-        body: JSON.stringify({
-          author_name: 'Nisarga',
-          comment: newComment.trim(),
-        }),
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to load comments')
       }
-    )
 
-    const result = await response.json()
+      setComments(result.comments || [])
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to load comments'
+      )
+    } finally {
+      setCommentsLoading(false)
+    }
+  }
 
-    if (!response.ok) {
-      throw new Error(result.message || 'Unable to add comment')
+  async function addComment() {
+    if (!selectedTask || !newComment.trim()) {
+      return
     }
 
-    setNewComment('')
-    await loadComments(selectedTask.id)
-  } catch (err) {
-    setError(err instanceof Error ? err.message : 'Unable to add comment')
-  } finally {
-    setCommentSaving(false)
-  }
-}
+    try {
+      setCommentSaving(true)
+      setError('')
 
-async function deleteComment(commentId: number) {
-  if (!selectedTask) return
+      const response = await fetch(
+        `${API}/tasks/${selectedTask.id}/comments`,
+        {
+          method: 'POST',
+          headers: await getAuthHeaders(true),
+          body: JSON.stringify({
+            author_name: 'Nisarga',
+            comment: newComment.trim(),
+          }),
+        }
+      )
 
-  if (!window.confirm('Are you sure you want to delete this comment?')) {
-    return
-  }
+      const result = await response.json()
 
-  try {
-    const response = await fetch(
-      `${API}/tasks/${selectedTask.id}/comments/${commentId}`,
-      {
-        method: 'DELETE',
-        headers: await getAuthHeaders(),
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to add comment')
       }
-    )
 
-    const result = await response.json()
+      setNewComment('')
+      await loadComments(selectedTask.id)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to add comment'
+      )
+    } finally {
+      setCommentSaving(false)
+    }
+  }
 
-    if (!response.ok) {
-      throw new Error(result.message || 'Unable to delete comment')
+  async function deleteComment(commentId: number) {
+    if (!selectedTask || !isAdmin) {
+      return
     }
 
-    await loadComments(selectedTask.id)
-  } catch (err) {
-    setError(err instanceof Error ? err.message : 'Unable to delete comment')
+    if (!window.confirm('Are you sure you want to delete this comment?')) {
+      return
+    }
+
+    try {
+      setError('')
+
+      const response = await fetch(
+        `${API}/tasks/${selectedTask.id}/comments/${commentId}`,
+        {
+          method: 'DELETE',
+          headers: await getAuthHeaders(),
+        }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to delete comment')
+      }
+
+      await loadComments(selectedTask.id)
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to delete comment'
+      )
+    }
   }
-}
 
   function openEdit(task: Task) {
+    if (!isAdmin) return
+
     setEditingId(task.id)
     setProjectId(String(task.project_id))
     setTitle(task.title)
@@ -277,6 +318,8 @@ async function deleteComment(commentId: number) {
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
+
+    if (!isAdmin) return
 
     if (!projectId || !title.trim()) {
       setError('Please select a project and enter a task title.')
@@ -316,18 +359,24 @@ async function deleteComment(commentId: number) {
       resetForm()
       await loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save task')
+      setError(
+        err instanceof Error ? err.message : 'Unable to save task'
+      )
     } finally {
       setSaving(false)
     }
   }
 
   async function deleteTask(id: number) {
+    if (!isAdmin) return
+
     if (!window.confirm('Are you sure you want to delete this task?')) {
       return
     }
 
     try {
+      setError('')
+
       const response = await fetch(`${API}/tasks/${id}`, {
         method: 'DELETE',
         headers: await getAuthHeaders(),
@@ -345,29 +394,34 @@ async function deleteComment(commentId: number) {
     }
   }
 
-  async function updateStatus(task: Task, newStatus: Task['status']) {
+  async function updateStatus(
+    task: Task,
+    newStatus: Task['status']
+  ) {
     try {
+      setError('')
+
       const response = await fetch(`${API}/tasks/${task.id}`, {
         method: 'PUT',
         headers: await getAuthHeaders(true),
         body: JSON.stringify({
-          project_id: task.project_id,
-          title: task.title,
-          description: task.description,
-          assigned_to: task.assigned_to,
-          priority: task.priority,
           status: newStatus,
-          due_date: task.due_date,
         }),
       })
 
+      const result = await response.json()
+
       if (!response.ok) {
-        throw new Error('Unable to update task status')
+        throw new Error(
+          result.message || 'Unable to update task status'
+        )
       }
 
       await loadData()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Update failed')
+      setError(
+        err instanceof Error ? err.message : 'Update failed'
+      )
     }
   }
 
@@ -389,23 +443,30 @@ async function deleteComment(commentId: number) {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            resetForm()
-            setShowForm(true)
-          }}
-          className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition"
-        >
-          <Plus size={18} />
-          Create Task
-        </button>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => {
+              resetForm()
+              setShowForm(true)
+            }}
+            className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition"
+          >
+            <Plus size={18} />
+            Create Task
+          </button>
+        )}
       </div>
 
       {/* Error */}
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 flex justify-between gap-3">
-          {error}
-          <button onClick={() => setError('')}>
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError('')}
+            aria-label="Close error"
+          >
             <X size={18} />
           </button>
         </div>
@@ -430,6 +491,7 @@ async function deleteComment(commentId: number) {
                 <span className="text-sm">{item.label}</span>
                 <Icon size={21} className="text-violet-400" />
               </div>
+
               <h2 className="text-3xl font-bold mt-4">
                 {loading ? '...' : item.value}
               </h2>
@@ -442,6 +504,7 @@ async function deleteComment(commentId: number) {
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="flex items-center gap-3 flex-1 px-4 py-3 rounded-xl bg-[#171225] border border-white/10">
           <Search size={18} className="text-gray-400" />
+
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -475,8 +538,9 @@ async function deleteComment(commentId: number) {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {columns.map((column) => {
             const Icon = column.icon
+
             const columnTasks = filteredTasks.filter(
-              task => task.status === column.name
+              (task) => task.status === column.name
             )
 
             return (
@@ -502,34 +566,46 @@ async function deleteComment(commentId: number) {
                       className="p-4 rounded-xl bg-[#171225] border border-white/10 hover:border-violet-500/40 transition"
                     >
                       <div className="flex justify-between items-start gap-2">
-                        <span className={`text-xs px-2 py-1 rounded-full ${priorityStyle(task.priority)}`}>
+                        <span
+                          className={`text-xs px-2 py-1 rounded-full ${priorityStyle(task.priority)}`}
+                        >
                           {task.priority}
                         </span>
 
                         <div className="flex gap-2">
                           <button
+                            type="button"
                             onClick={() => openTaskDetails(task)}
                             title="View task details"
+                            aria-label="View task details"
                             className="text-gray-400 hover:text-cyan-400"
                           >
                             <Eye size={16} />
                           </button>
 
-                          <button
-                            onClick={() => openEdit(task)}
-                            title="Edit task"
-                            className="text-gray-400 hover:text-violet-400"
-                          >
-                            <Pencil size={16} />
-                          </button>
+                          {isAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => openEdit(task)}
+                                title="Edit task"
+                                aria-label="Edit task"
+                                className="text-gray-400 hover:text-violet-400"
+                              >
+                                <Pencil size={16} />
+                              </button>
 
-                          <button
-                            onClick={() => deleteTask(task.id)}
-                            title="Delete task"
-                            className="text-gray-400 hover:text-red-400"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteTask(task.id)}
+                                title="Delete task"
+                                aria-label="Delete task"
+                                className="text-gray-400 hover:text-red-400"
+                              >
+                                <Trash2 size={16} />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -605,13 +681,17 @@ async function deleteComment(commentId: number) {
             role="dialog"
             aria-modal="true"
             aria-labelledby="task-detail-title"
-            className="w-full max-w-xl p-6 rounded-2xl bg-[#171225] border border-white/10 space-y-5"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 rounded-2xl bg-[#171225] border border-white/10 space-y-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-sm text-violet-400">Task Details</p>
-                <h2 id="task-detail-title" className="text-xl font-bold mt-1">
+
+                <h2
+                  id="task-detail-title"
+                  className="text-xl font-bold mt-1"
+                >
                   {selectedTask.title}
                 </h2>
               </div>
@@ -627,9 +707,12 @@ async function deleteComment(commentId: number) {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <span className={`text-xs px-3 py-1.5 rounded-full ${priorityStyle(selectedTask.priority)}`}>
+              <span
+                className={`text-xs px-3 py-1.5 rounded-full ${priorityStyle(selectedTask.priority)}`}
+              >
                 {selectedTask.priority} Priority
               </span>
+
               <span className="text-xs px-3 py-1.5 rounded-full bg-violet-500/15 text-violet-300">
                 {selectedTask.status}
               </span>
@@ -638,6 +721,7 @@ async function deleteComment(commentId: number) {
             <div className="space-y-4">
               <div>
                 <p className="text-xs text-gray-400 mb-1">Description</p>
+
                 <p className="text-sm text-gray-200 whitespace-pre-wrap break-words">
                   {selectedTask.description || 'No description provided'}
                 </p>
@@ -649,6 +733,7 @@ async function deleteComment(commentId: number) {
                     <FolderKanban size={15} />
                     Project
                   </div>
+
                   <p className="text-sm text-white break-words">
                     {selectedTask.project_name || 'Project not available'}
                   </p>
@@ -659,6 +744,7 @@ async function deleteComment(commentId: number) {
                     <User size={15} />
                     Assigned To
                   </div>
+
                   <p className="text-sm text-white break-words">
                     {selectedTask.assigned_to || 'Unassigned'}
                   </p>
@@ -669,6 +755,7 @@ async function deleteComment(commentId: number) {
                     <CalendarDays size={15} />
                     Due Date
                   </div>
+
                   <p className="text-sm text-white">
                     {selectedTask.due_date
                       ? selectedTask.due_date.slice(0, 10)
@@ -678,13 +765,18 @@ async function deleteComment(commentId: number) {
               </div>
             </div>
 
+            {/* Comments */}
             <div className="border-t border-white/10 pt-5 space-y-4">
               <h3 className="text-lg font-semibold">Task Comments</h3>
 
               {commentsLoading ? (
-                <p className="text-sm text-gray-400">Loading comments...</p>
+                <p className="text-sm text-gray-400">
+                  Loading comments...
+                </p>
               ) : comments.length === 0 ? (
-                <p className="text-sm text-gray-500">No comments yet. Add the first comment!</p>
+                <p className="text-sm text-gray-500">
+                  No comments yet. Add the first comment!
+                </p>
               ) : (
                 <div className="space-y-3 max-h-48 overflow-y-auto">
                   {comments.map((comment) => (
@@ -693,25 +785,29 @@ async function deleteComment(commentId: number) {
                       className="p-3 rounded-xl bg-[#0b0814] border border-white/10"
                     >
                       <div className="flex justify-between items-start gap-3">
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-sm font-medium text-violet-300">
                             {comment.author_name}
                           </p>
-                          <p className="text-sm text-gray-300 mt-1 whitespace-pre-wrap">
+
+                          <p className="text-sm text-gray-300 mt-1 whitespace-pre-wrap break-words">
                             {comment.comment}
                           </p>
+
                           <p className="text-xs text-gray-500 mt-2">
                             {new Date(comment.created_at).toLocaleString()}
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => deleteComment(comment.id)}
-                          className="text-red-400 hover:text-red-300 text-xs"
-                        >
-                          Delete
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => deleteComment(comment.id)}
+                            className="text-red-400 hover:text-red-300 text-xs shrink-0"
+                          >
+                            Delete
+                          </button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -737,16 +833,19 @@ async function deleteComment(commentId: number) {
             </div>
 
             <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  closeTaskDetails()
-                  openEdit(selectedTask)
-                }}
-                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-sm"
-              >
-                Edit Task
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const taskToEdit = selectedTask
+                    closeTaskDetails()
+                    openEdit(taskToEdit)
+                  }}
+                  className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-sm"
+                >
+                  Edit Task
+                </button>
+              )}
 
               <button
                 type="button"
@@ -760,8 +859,8 @@ async function deleteComment(commentId: number) {
         </div>
       )}
 
-      {/* Create / Edit Modal */}
-      {showForm && (
+      {/* Create / Edit Modal - Admin Only */}
+      {showForm && isAdmin && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmit}
@@ -772,13 +871,20 @@ async function deleteComment(commentId: number) {
                 {editingId ? 'Edit Task' : 'Create New Task'}
               </h2>
 
-              <button type="button" onClick={resetForm}>
+              <button
+                type="button"
+                onClick={resetForm}
+                aria-label="Close task form"
+              >
                 <X />
               </button>
             </div>
 
             <div>
-              <label className="text-sm text-gray-300">Task Title *</label>
+              <label className="text-sm text-gray-300">
+                Task Title *
+              </label>
+
               <input
                 required
                 value={title}
@@ -789,7 +895,10 @@ async function deleteComment(commentId: number) {
             </div>
 
             <div>
-              <label className="text-sm text-gray-300">Project *</label>
+              <label className="text-sm text-gray-300">
+                Project *
+              </label>
+
               <select
                 required
                 value={projectId}
@@ -797,12 +906,14 @@ async function deleteComment(commentId: number) {
                 className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
               >
                 <option value="">Select Project</option>
-                {projects.map(project => (
+
+                {projects.map((project) => (
                   <option key={project.id} value={project.id}>
                     {project.name}
                   </option>
                 ))}
               </select>
+
               {projects.length === 0 && (
                 <p className="text-xs text-amber-400 mt-2">
                   Create a project before adding tasks.
@@ -811,7 +922,10 @@ async function deleteComment(commentId: number) {
             </div>
 
             <div>
-              <label className="text-sm text-gray-300">Description</label>
+              <label className="text-sm text-gray-300">
+                Description
+              </label>
+
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -822,7 +936,10 @@ async function deleteComment(commentId: number) {
             </div>
 
             <div>
-              <label className="text-sm text-gray-300">Assign To</label>
+              <label className="text-sm text-gray-300">
+                Assign To
+              </label>
+
               <select
                 value={assignedTo}
                 onChange={(e) => setAssignedTo(e.target.value)}
@@ -840,10 +957,15 @@ async function deleteComment(commentId: number) {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="text-sm text-gray-300">Priority</label>
+                <label className="text-sm text-gray-300">
+                  Priority
+                </label>
+
                 <select
                   value={priority}
-                  onChange={(e) => setPriority(e.target.value as Task['priority'])}
+                  onChange={(e) =>
+                    setPriority(e.target.value as Task['priority'])
+                  }
                   className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
                 >
                   <option value="Low">Low</option>
@@ -853,10 +975,15 @@ async function deleteComment(commentId: number) {
               </div>
 
               <div>
-                <label className="text-sm text-gray-300">Status</label>
+                <label className="text-sm text-gray-300">
+                  Status
+                </label>
+
                 <select
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as Task['status'])}
+                  onChange={(e) =>
+                    setStatus(e.target.value as Task['status'])
+                  }
                   className="w-full mt-2 p-3 rounded-xl bg-[#0b0814] border border-white/10"
                 >
                   <option value="To Do">To Do</option>
@@ -867,7 +994,10 @@ async function deleteComment(commentId: number) {
             </div>
 
             <div>
-              <label className="text-sm text-gray-300">Due Date</label>
+              <label className="text-sm text-gray-300">
+                Due Date
+              </label>
+
               <input
                 type="date"
                 value={dueDate}
@@ -890,7 +1020,11 @@ async function deleteComment(commentId: number) {
                 disabled={saving || projects.length === 0}
                 className="flex-1 p-3 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50"
               >
-                {saving ? 'Saving...' : editingId ? 'Update Task' : 'Create Task'}
+                {saving
+                  ? 'Saving...'
+                  : editingId
+                    ? 'Update Task'
+                    : 'Create Task'}
               </button>
             </div>
           </form>

@@ -813,7 +813,10 @@ function Messages() {
       setError('')
 
       // Stream Chat expects the message ID directly, not { id: messageId }.
-      await client.deleteMessage({ id: messageId })
+      await client.deleteMessage(
+        { id: messageId },
+        { hard: true }
+      )
 
       setChats((currentChats) =>
         currentChats.map((chat) =>
