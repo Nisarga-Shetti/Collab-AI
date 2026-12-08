@@ -50,6 +50,11 @@ type VideoCallContextType = {
   loadingVideo: boolean
   videoError: string
   joinRoom: (roomId: string) => Promise<void>
+  joinScheduledMeeting: (
+    meetingId: number,
+    roomId: string,
+    isOrganizer: boolean
+  ) => Promise<void>
   startDirectCall: (
     targetUserId: string,
     mode: 'audio' | 'video'
@@ -280,6 +285,86 @@ export function VideoCallProvider({
     }
   }
 
+  const joinScheduledMeeting = async (
+    meetingId: number,
+    roomId: string,
+    isOrganizer: boolean
+  ) => {
+    if (!videoClient) {
+      throw new Error(
+        'Video service is still connecting. Please try again.'
+      )
+    }
+
+    if (!Number.isInteger(meetingId) || meetingId <= 0) {
+      throw new Error('Invalid meeting.')
+    }
+
+    const cleanRoomId = roomId.trim()
+
+    if (!/^[a-zA-Z0-9_-]{1,64}$/.test(cleanRoomId)) {
+      throw new Error('Invalid meeting room ID.')
+    }
+
+    if (activeCall) {
+      throw new Error('Please leave your current call first.')
+    }
+
+    setLoadingVideo(true)
+    setVideoError('')
+
+    try {
+      const token = await getToken()
+
+      if (!token) {
+        throw new Error('Please sign in again.')
+      }
+
+      const endpoint = isOrganizer
+        ? `${API}/meetings/${meetingId}/start`
+        : `${API}/meetings/${meetingId}/join`
+
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      })
+
+      const data = await response.json()
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || 'You cannot join this meeting yet.'
+        )
+      }
+
+      if (data.room_id !== cleanRoomId) {
+        throw new Error('Meeting room verification failed.')
+      }
+
+      const call = videoClient.call(
+        'collabai_meeting',
+        cleanRoomId
+      )
+
+      await call.join({ create: false })
+
+      setActiveCall(call)
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to join the scheduled meeting.'
+
+      setVideoError(message)
+      throw error
+    } finally {
+      setLoadingVideo(false)
+    }
+  }
+
   const startDirectCall = async (
     targetUserId: string,
     mode: 'audio' | 'video'
@@ -414,6 +499,7 @@ export function VideoCallProvider({
     loadingVideo,
     videoError,
     joinRoom,
+    joinScheduledMeeting
     startDirectCall,
     acceptIncomingCall,
     declineIncomingCall,
