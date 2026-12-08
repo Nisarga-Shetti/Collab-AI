@@ -121,7 +121,6 @@ router.get('/', (req, res) => {
     });
 });
 
-
 // Create a project - Admin only
 router.post('/', (req, res) => {
     const roleSql = `

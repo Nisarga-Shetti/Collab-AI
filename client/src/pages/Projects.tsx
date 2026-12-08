@@ -35,6 +35,7 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
   const [search, setSearch] = useState(initialSearch)
   const [filter, setFilter] = useState('All')
   const [projects, setProjects] = useState<Project[]>([])
+  const [isAdmin, setIsAdmin] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -71,6 +72,7 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
       }
 
       const data = await response.json()
+      setIsAdmin(data.role === 'Admin')
       const projectList = data.projects ?? []
 
       setProjects(
@@ -267,17 +269,19 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
             Refresh
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              resetForm()
-              setShowForm(true)
-            }}
-            className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition font-medium"
-          >
-            <Plus size={18} />
-            Create Project
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => {
+                resetForm()
+                setShowForm(true)
+              }}
+              className="flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-violet-600 hover:bg-violet-500 transition font-medium"
+            >
+              <Plus size={18} />
+              Create Project
+            </button>
+          )}
         </div>
       </div>
 
@@ -296,7 +300,7 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
       )}
 
       {/* Create / Edit Form */}
-      {showForm && (
+      {showForm && isAdmin && (
         <div className="p-6 rounded-2xl bg-[#171225] border border-violet-500/30">
 
           <div className="flex justify-between items-center mb-5">
@@ -521,26 +525,28 @@ function Projects({ initialSearch = '' }: ProjectsProps) {
                 </div>
               </div>
 
-              {/* Edit and Delete Buttons */}
-              <div className="flex gap-3 mt-5">
-                <button
-                  type="button"
-                  onClick={() => handleEdit(project)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600 hover:text-white transition text-sm"
-                >
-                  <Pencil size={15} />
-                  Edit
-                </button>
+              {/* Edit and Delete Buttons - Admin Only */}
+              {isAdmin && (
+                <div className="flex gap-3 mt-5">
+                  <button
+                    type="button"
+                    onClick={() => handleEdit(project)}
+                    className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600 hover:text-white transition text-sm"
+                  >
+                    <Pencil size={15} />
+                    Edit
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleDelete(project)}
-                  className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition text-sm"
-                >
-                  <Trash2 size={15} />
-                  Delete
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(project)}
+                    className="flex-1 flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-red-500/10 text-red-400 hover:bg-red-500 hover:text-white transition text-sm"
+                  >
+                    <Trash2 size={15} />
+                    Delete
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
