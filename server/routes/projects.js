@@ -278,7 +278,7 @@ router.put('/:id', requireAdmin, (req, res) => {
 });
 
 // Delete a project
-router.delete('/:id', (req, res) => {
+router.delete('/:id', requireAdmin, (req, res) => {
     const { id } = req.params;
 
     // Get the project name before deleting it
