@@ -499,7 +499,7 @@ export function VideoCallProvider({
     loadingVideo,
     videoError,
     joinRoom,
-    joinScheduledMeeting
+    joinScheduledMeeting,
     startDirectCall,
     acceptIncomingCall,
     declineIncomingCall,
