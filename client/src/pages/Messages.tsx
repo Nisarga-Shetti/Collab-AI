@@ -813,7 +813,7 @@ function Messages() {
       setError('')
 
       // Stream Chat expects the message ID directly, not { id: messageId }.
-      await client.deleteMessage(messageId)
+      await client.deleteMessage({ id: messageId })
 
       setChats((currentChats) =>
         currentChats.map((chat) =>
@@ -827,17 +827,33 @@ function Messages() {
             : chat
         )
       )
-    } catch (err) {
-      console.error('DELETE MESSAGE ERROR DETAILS:', err)
+      } catch (err) {
+        console.error('DELETE MESSAGE ERROR:', err)
 
-      const errorMessage =
-        err instanceof Error
-          ? err.message
-          : 'Unknown Stream Chat error'
+        const errorMessage =
+          err instanceof Error ? err.message : String(err)
 
-      setError(`Delete failed: ${errorMessage}`)
+        if (errorMessage.includes('has been deleted')) {
+          setChats((currentChats) =>
+            currentChats.map((chat) =>
+              chat.id === activeChat
+                ? {
+                    ...chat,
+                    messages: chat.messages.filter(
+                      (msg) => msg.id !== messageId
+                    ),
+                  }
+                : chat
+            )
+          )
+
+          setError('')
+          return
+        }
+
+        setError(`Delete failed: ${errorMessage}`)
+      }
     }
-  }
 
   // Start a direct voice or video call.
   const startCall = async (mode: CallMode) => {
