@@ -307,6 +307,29 @@ export default function TeamDashboard() {
     )
   }
 
+  // ACCESS DENIED
+  if (error && error.includes('Only Admins')) {
+    return (
+      <div className="flex min-h-[400px] items-center justify-center">
+        <div className="max-w-md rounded-xl border border-red-500/20 bg-[#171326] p-8 text-center">
+          <AlertCircle
+            className="mx-auto mb-4 text-red-400"
+            size={42}
+          />
+
+          <h2 className="text-xl font-bold text-white">
+            Access Restricted
+          </h2>
+
+          <p className="mt-3 text-sm text-gray-400">
+            Only Admins can access the Team Activity Dashboard.
+            Please contact your Admin if you need access.
+          </p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
 
