@@ -1,3 +1,4 @@
+
 import EmojiPicker from 'emoji-picker-react'
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
@@ -89,7 +90,6 @@ const avatarColors = [
   'bg-orange-600',
 ]
 
-// Convert Stream nanoseconds, seconds, milliseconds or dates to milliseconds.
 function toTimestampMs(value: unknown): number {
   if (value === undefined || value === null || value === '') {
     return NaN
@@ -116,7 +116,6 @@ function toTimestampMs(value: unknown): number {
   return new Date(String(value)).getTime()
 }
 
-// Format message timestamps.
 function formatTime(value?: Date | string | number) {
   const milliseconds = toTimestampMs(value)
 
@@ -128,7 +127,6 @@ function formatTime(value?: Date | string | number) {
   })
 }
 
-// Format last-seen timestamps.
 function formatLastSeen(value?: Date | string | number) {
   const milliseconds = toTimestampMs(value)
 
@@ -224,6 +222,7 @@ function Messages() {
   activeChatRef.current = activeChat
 
   const [message, setMessage] = useState('')
+  const [isOtherTyping, setIsOtherTyping] = useState(false)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [sending, setSending] = useState(false)
@@ -345,8 +344,26 @@ function Messages() {
               }
             )
 
-            // Watch channel with presence enabled.
             await channel.watch({ presence: true })
+
+            // Listen for the other user's typing status.
+            channel.on('typing.start', (event) => {
+              if (
+                event.user?.id === contact.id &&
+                activeChatRef.current === contact.id
+              ) {
+                setIsOtherTyping(true)
+              }
+            })
+
+            channel.on('typing.stop', (event) => {
+              if (
+                event.user?.id === contact.id &&
+                activeChatRef.current === contact.id
+              ) {
+                setIsOtherTyping(false)
+              }
+            })
 
             if (cancelled) return
 
@@ -370,7 +387,6 @@ function Messages() {
             })
 
             // Listen for read receipts.
-            // Stream updates channel.state.read before notifying listeners.
             channel.on('message.read', (event) => {
               const readerId = event.user?.id
 
@@ -480,7 +496,6 @@ function Messages() {
               initialReadState?.last_read
             )
 
-            // Map existing messages and their initial seen status.
             const messages = mapMessages(
               channel.messagePaginator.items ?? [],
               userId,
@@ -519,6 +534,7 @@ function Messages() {
         setChats(loadedChats)
         setActiveChat('')
         activeChatRef.current = ''
+        setIsOtherTyping(false)
       } catch (err) {
         console.error('CHAT INITIALIZATION ERROR:', err)
 
@@ -616,6 +632,7 @@ function Messages() {
 
       setMessage('')
       setShowEmojiPicker(false)
+      void channel.stopTyping()
     } catch (err) {
       console.error('SEND MESSAGE ERROR:', err)
       setError('Message could not be sent. Please try again.')
@@ -738,6 +755,7 @@ function Messages() {
       setPendingFiles([])
       setMessage('')
       setShowEmojiPicker(false)
+      void channel.stopTyping()
     } catch (err) {
       console.error('ATTACHMENT ERROR:', err)
 
@@ -891,6 +909,7 @@ function Messages() {
                 onClick={async () => {
                   setActiveChat(chat.id)
                   activeChatRef.current = chat.id
+                  setIsOtherTyping(false)
                   setShowEmojiPicker(false)
 
                   const channel = channelsRef.current.get(chat.id)
@@ -916,7 +935,6 @@ function Messages() {
                 }`}
                 type="button"
               >
-                {/* Avatar and online indicator */}
                 <div className="relative shrink-0">
                   {chat.image ? (
                     <img
@@ -1002,11 +1020,22 @@ function Messages() {
                     </h3>
 
                     <p className={`text-xs ${
-                      selectedChat.online
-                        ? 'text-emerald-400'
-                        : 'text-gray-400'
+                      isOtherTyping
+                        ? 'text-violet-400'
+                        : selectedChat.online
+                          ? 'text-emerald-400'
+                          : 'text-gray-400'
                     }`}>
-                      {selectedChat.online
+                      {isOtherTyping ? (
+                        <>
+                          typing
+                          <span className="inline-flex ml-1">
+                            <span className="animate-bounce">.</span>
+                            <span className="animate-bounce [animation-delay:150ms]">.</span>
+                            <span className="animate-bounce [animation-delay:300ms]">.</span>
+                          </span>
+                        </>
+                      ) : selectedChat.online
                         ? '● Online'
                         : selectedChat.lastSeen || 'Offline'}
                     </p>
@@ -1171,7 +1200,6 @@ function Messages() {
               {/* Message composer */}
               <div className="p-4 border-t border-white/10 relative">
 
-                {/* Emoji picker */}
                 {showEmojiPicker && (
                   <div className="absolute bottom-20 right-14 z-50 shadow-2xl">
                     <EmojiPicker
@@ -1250,10 +1278,23 @@ function Messages() {
                     }}
                   />
 
-                  {/* Message input */}
+                  {/* Message input with typing event */}
                   <input
                     value={message}
-                    onChange={(e) => setMessage(e.target.value)}
+                    onChange={(e) => {
+                      const value = e.target.value
+                      setMessage(value)
+
+                      const channel = channelsRef.current.get(activeChat)
+
+                      if (channel && value.trim()) {
+                        void channel.keystroke().catch((err) => {
+                          console.error('TYPING EVENT ERROR:', err)
+                        })
+                      } else if (channel) {
+                        void channel.stopTyping()
+                      }
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault()
