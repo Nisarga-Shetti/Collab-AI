@@ -803,6 +803,7 @@ function Messages() {
         throw new Error('Voice message exceeds the 25 MB limit.')
       }
 
+      // Upload audio to Stream Chat.
       const uploadResult = await channel.uploadFile({
         file: audioFile,
       })
@@ -811,18 +812,17 @@ function Messages() {
         throw new Error('Could not upload the voice message.')
       }
 
+      // Send the uploaded audio URL as an attachment.
       const response = await channel.sendMessage({
         message: {
           text: '',
           attachments: [
             {
               type: 'audio',
-              asset_url: audioFileUrl,
+              asset_url: uploadResult.file,
               title: 'Voice message',
               custom: {
-                mimeType: audioBlob.type || 'audio/webm',
-                duration: recordingTime,
-                fileSize: audioFile.size,
+                mime_type: audioBlob.type || 'audio/webm',
               },
             },
           ],
