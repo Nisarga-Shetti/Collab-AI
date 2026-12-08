@@ -189,6 +189,7 @@ router.get('/', (req, res) => {
 
             res.json({
                 success: true,
+                role: member.role,
                 count: results.length,
                 tasks: results
             });

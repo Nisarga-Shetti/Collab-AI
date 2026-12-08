@@ -111,6 +111,11 @@ export default function TeamDashboard() {
       }
 
       setTasks(taskData.tasks || [])
+
+      if (taskData.role?.toLowerCase() !== 'admin') {
+        throw new Error('Only Admins can access the Team Activity Dashboard.')
+      }
+
       setMembers(memberData.members || [])
       setActivities(activityData.activities || [])
 
