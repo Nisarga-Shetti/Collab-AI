@@ -1,4 +1,3 @@
-
 const express = require('express');
 const router = express.Router();
 const db = require('../db');
@@ -38,30 +37,89 @@ const createNotification = (userId, projectId, title, message, type) => {
     );
 };
 
-// Get only the signed-in user's projects
-router.get('/', (req, res) => {
+const requireAdmin = (req, res, next) => {
     const sql = `
-        SELECT * FROM projects
+        SELECT role
+        FROM team_members
         WHERE user_id = ?
-        ORDER BY id DESC
+          AND invitation_status = 'accepted'
+        LIMIT 1
     `;
 
-    db.query(sql, [req.userId], (err, results) => {
+    db.query(sql, [req.userId], (err, rows) => {
         if (err) {
             console.error(err);
             return res.status(500).json({
                 success: false,
-                message: 'Could not load projects'
+                message: 'Could not verify user role'
             });
         }
 
-        res.json({
-            success: true,
-            count: results.length,
-            projects: results
+        if (rows.length === 0 || rows[0].role !== 'Admin') {
+            return res.status(403).json({
+                success: false,
+                message: 'Only Admin can perform this operation'
+            });
+        }
+
+        next();
+    });
+};
+
+// Get projects for Admin and accepted Team Members
+router.get('/', (req, res) => {
+    const membershipSql = `
+        SELECT owner_user_id, role
+        FROM team_members
+        WHERE user_id = ?
+          AND invitation_status = 'accepted'
+        LIMIT 1
+    `;
+
+    db.query(membershipSql, [req.userId], (memberErr, members) => {
+        if (memberErr) {
+            console.error(memberErr);
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify team membership'
+            });
+        }
+
+        if (members.length === 0) {
+            return res.status(403).json({
+                success: false,
+                message: 'You are not an accepted team member'
+            });
+        }
+
+        const ownerId = members[0].role === 'Admin'
+            ? req.userId
+            : members[0].owner_user_id;
+
+        const projectsSql = `
+            SELECT * FROM projects
+            WHERE user_id = ?
+            ORDER BY id DESC
+        `;
+
+        db.query(projectsSql, [ownerId], (err, results) => {
+            if (err) {
+                console.error(err);
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not load projects'
+                });
+            }
+
+            res.json({
+                success: true,
+                count: results.length,
+                projects: results
+            });
         });
     });
 });
+
 
 // Create a project - Admin only
 router.post('/', (req, res) => {
@@ -150,7 +208,7 @@ router.post('/', (req, res) => {
 });
 
 // Update a project
-router.put('/:id', (req, res) => {
+router.put('/:id', requireAdmin, (req, res) => {
     const { id } = req.params;
     const {
         name,
