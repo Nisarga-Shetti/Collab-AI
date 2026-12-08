@@ -7,7 +7,7 @@ const db = require('../db');
 const { getAuth } = require('@clerk/express');
 
 // ==========================================
-// ACTIVITY LOGGING FUNCTION
+// ACTIVITY LOGGING
 // ==========================================
 
 function logActivity(userId, projectId, taskId, action, description) {
@@ -26,6 +26,56 @@ function logActivity(userId, projectId, taskId, action, description) {
             }
         }
     );
+}
+
+// ==========================================
+// NOTIFICATION HELPER
+// ==========================================
+
+function createNotification(userId, projectId, taskId, title, message, type) {
+    if (!userId) return;
+
+    const sql = `
+        INSERT INTO notifications
+        (user_id, project_id, task_id, title, message, type)
+        VALUES (?, ?, ?, ?, ?, ?)
+    `;
+
+    db.query(
+        sql,
+        [userId, projectId, taskId || null, title, message, type],
+        (err) => {
+            if (err) {
+                console.error('Notification error:', err.message);
+            }
+        }
+    );
+}
+
+// ==========================================
+// GET ACCEPTED TEAM MEMBERSHIP
+// ==========================================
+
+function getMembership(userId, callback) {
+    const sql = `
+        SELECT id, user_id, name, role, owner_user_id
+        FROM team_members
+        WHERE user_id = ?
+          AND invitation_status = 'accepted'
+        LIMIT 1
+    `;
+
+    db.query(sql, [userId], (err, rows) => {
+        if (err) {
+            return callback(err);
+        }
+
+        if (!rows.length) {
+            return callback(null, null);
+        }
+
+        callback(null, rows[0]);
+    });
 }
 
 // ==========================================
@@ -48,621 +98,827 @@ router.use((req, res, next) => {
 
 // ==========================================
 // GET ALL TASKS
+// Admin: All tasks in owned projects
+// Member: Only tasks assigned to them
 // ==========================================
 
 router.get('/', (req, res) => {
-    const { project_id, status, priority, search } = req.query;
-
-    let sql = `
-        SELECT tasks.*, projects.name AS project_name
-        FROM tasks
-        INNER JOIN projects ON tasks.project_id = projects.id
-        WHERE projects.user_id = ?
-    `;
-
-    const values = [req.userId];
-
-    if (project_id) {
-        sql += ' AND tasks.project_id = ?';
-        values.push(project_id);
-    }
-
-    if (status) {
-        sql += ' AND tasks.status = ?';
-        values.push(status);
-    }
-
-    if (priority) {
-        sql += ' AND tasks.priority = ?';
-        values.push(priority);
-    }
-
-    if (search) {
-        sql += ' AND tasks.title LIKE ?';
-        values.push(`%${search}%`);
-    }
-
-    sql += ' ORDER BY tasks.id DESC';
-
-    db.query(sql, values, (err, results) => {
-        if (err) {
-            console.error('Get tasks error:', err.message);
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error('Membership lookup error:', roleErr.message);
 
             return res.status(500).json({
                 success: false,
-                message: 'Could not load tasks'
+                message: 'Could not verify user role'
             });
         }
 
-        res.json({
-            success: true,
-            count: results.length,
-            tasks: results
+        if (!member) {
+            return res.status(403).json({
+                success: false,
+                message: 'No accepted team membership found'
+            });
+        }
+
+        const isAdmin = member.role === 'Admin';
+        const ownerId = isAdmin ? req.userId : member.owner_user_id;
+
+        if (!ownerId) {
+            return res.status(403).json({
+                success: false,
+                message: 'Team owner not found'
+            });
+        }
+
+        let sql = `
+            SELECT
+                tasks.*,
+                projects.name AS project_name
+            FROM tasks
+            INNER JOIN projects
+                ON tasks.project_id = projects.id
+            WHERE projects.user_id = ?
+        `;
+
+        const values = [ownerId];
+
+        if (!isAdmin) {
+            sql += ' AND tasks.assigned_to = ?';
+            values.push(member.name);
+        }
+
+        const { project_id, status, priority, search } = req.query;
+
+        if (project_id) {
+            sql += ' AND tasks.project_id = ?';
+            values.push(project_id);
+        }
+
+        if (status) {
+            sql += ' AND tasks.status = ?';
+            values.push(status);
+        }
+
+        if (priority) {
+            sql += ' AND tasks.priority = ?';
+            values.push(priority);
+        }
+
+        if (search) {
+            sql += `
+                AND (
+                    tasks.title LIKE ?
+                    OR tasks.description LIKE ?
+                )
+            `;
+
+            values.push(`%${search}%`, `%${search}%`);
+        }
+
+        sql += ' ORDER BY tasks.id DESC';
+
+        db.query(sql, values, (err, results) => {
+            if (err) {
+                console.error('Get tasks error:', err.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not load tasks'
+                });
+            }
+
+            res.json({
+                success: true,
+                count: results.length,
+                tasks: results
+            });
         });
     });
 });
 
 // ==========================================
 // CREATE TASK
+// ADMIN ONLY
 // ==========================================
 
 router.post('/', (req, res) => {
-    console.log('CREATE TASK ROUTE EXECUTED');
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error(roleErr.message);
 
-    const {
-        project_id,
-        title,
-        description,
-        assigned_to,
-        priority,
-        status,
-        due_date
-    } = req.body;
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify user role'
+            });
+        }
 
-    if (!project_id || !title || !title.trim()) {
-        return res.status(400).json({
-            success: false,
-            message: 'Project ID and task title are required'
-        });
-    }
+        if (!member || member.role !== 'Admin') {
+            return res.status(403).json({
+                success: false,
+                message: 'Only Admin can create tasks'
+            });
+        }
 
-    const allowedPriorities = ['Low', 'Medium', 'High'];
-    const allowedStatuses = ['To Do', 'In Progress', 'Completed'];
+        const {
+            project_id,
+            title,
+            description,
+            assigned_to,
+            priority,
+            status,
+            due_date
+        } = req.body;
 
-    const taskPriority = priority || 'Medium';
-    const taskStatus = status || 'To Do';
+        if (!project_id || !title || !title.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Project ID and task title are required'
+            });
+        }
 
-    if (!allowedPriorities.includes(taskPriority)) {
-        return res.status(400).json({
-            success: false,
-            message: 'Invalid task priority'
-        });
-    }
+        const allowedPriorities = ['Low', 'Medium', 'High'];
+        const allowedStatuses = ['To Do', 'In Progress', 'Completed'];
 
-    if (!allowedStatuses.includes(taskStatus)) {
-        return res.status(400).json({
-            success: false,
-            message: 'Invalid task status'
-        });
-    }
+        const taskPriority = priority || 'Medium';
+        const taskStatus = status || 'To Do';
 
-    // Verify project ownership
-    db.query(
-        'SELECT id FROM projects WHERE id = ? AND user_id = ?',
-        [project_id, req.userId],
-        (projectErr, projects) => {
-            if (projectErr) {
-                console.error('Project ownership check error:', projectErr.message);
+        if (!allowedPriorities.includes(taskPriority)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid task priority'
+            });
+        }
 
-                return res.status(500).json({
-                    success: false,
-                    message: 'Could not verify project'
-                });
-            }
+        if (!allowedStatuses.includes(taskStatus)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid task status'
+            });
+        }
 
-            if (projects.length === 0) {
-                return res.status(403).json({
-                    success: false,
-                    message: 'You do not have access to this project'
-                });
-            }
-
-            const sql = `
-                INSERT INTO tasks
-                (
-                    project_id,
-                    title,
-                    description,
-                    assigned_to,
-                    priority,
-                    status,
-                    due_date
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-            `;
-
-            const values = [
-                project_id,
-                title.trim(),
-                description || '',
-                assigned_to || null,
-                taskPriority,
-                taskStatus,
-                due_date || null
-            ];
-
-            db.query(sql, values, (err, result) => {
-                if (err) {
-                    console.error('Create task error:', err.message);
+        // Verify that the project belongs to this Admin
+        db.query(
+            'SELECT id FROM projects WHERE id = ? AND user_id = ?',
+            [project_id, req.userId],
+            (projectErr, projects) => {
+                if (projectErr) {
+                    console.error(projectErr.message);
 
                     return res.status(500).json({
                         success: false,
-                        message: 'Could not create task'
+                        message: 'Could not verify project'
                     });
                 }
 
-                // Log task creation
-                logActivity(
-                    req.userId,
-                    project_id,
-                    result.insertId,
-                    'task_created',
-                    `Created task "${title.trim()}"`
-                );
+                if (!projects.length) {
+                    return res.status(403).json({
+                        success: false,
+                        message: 'You do not have access to this project'
+                    });
+                }
 
-                // ==========================================
-                // CREATE TASK NOTIFICATION
-                // ==========================================
-
-                console.log(
-                    'Creating task notification for user:',
-                    req.userId
-                );
-
-                const notificationSql = `
-                    INSERT INTO notifications
-                    (user_id, project_id, task_id, title, message, type)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                const sql = `
+                    INSERT INTO tasks
+                    (
+                        project_id,
+                        title,
+                        description,
+                        assigned_to,
+                        priority,
+                        status,
+                        due_date,
+                        completed_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 `;
 
-                const notificationValues = [
-                    req.userId,
+                const values = [
                     project_id,
-                    result.insertId,
-                    'New Task Created',
-                    `You created a new task: "${title.trim()}"`,
-                    'task_created'
+                    title.trim(),
+                    description || '',
+                    assigned_to || null,
+                    taskPriority,
+                    taskStatus,
+                    due_date || null,
+                    taskStatus === 'Completed' ? new Date() : null
                 ];
 
-                db.query(
-                    notificationSql,
-                    notificationValues,
-                    (notificationErr, notificationResult) => {
-                        if (notificationErr) {
-                            console.error(
-                                'Notification creation error:',
-                                notificationErr.message
-                            );
-                        } else {
-                            console.log(
-                                'Task notification inserted. ID:',
-                                notificationResult.insertId
-                            );
-                        }
+                db.query(sql, values, (err, result) => {
+                    if (err) {
+                        console.error('Create task error:', err.message);
+
+                        return res.status(500).json({
+                            success: false,
+                            message: 'Could not create task'
+                        });
                     }
-                );
 
-                // Create assignment notification
-                if (assigned_to) {
-                    const assignmentSql = `
-                        INSERT INTO notifications
-                        (user_id, project_id, task_id, title, message, type)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    `;
+                    const taskId = result.insertId;
 
-                    const assignmentValues = [
+                    logActivity(
                         req.userId,
                         project_id,
-                        result.insertId,
-                        'Task Assigned',
-                        `You assigned "${title.trim()}" to ${assigned_to}.`,
-                        'task_assigned'
-                    ];
+                        taskId,
+                        'task_created',
+                        `Created task "${title.trim()}"`
+                    );
 
-                    db.query(assignmentSql, assignmentValues, (err) => {
-                        if (err) {
-                            console.error('Assignment notification error:', err.message);
-                        } else {
-                            console.log('Assignment notification created for:', assigned_to);
-                        }
+                    createNotification(
+                        req.userId,
+                        project_id,
+                        taskId,
+                        'New Task Created',
+                        `You created a new task: "${title.trim()}"`,
+                        'task_created'
+                    );
+
+                    // Notify the actual accepted assignee
+                    if (assigned_to) {
+                        const assigneeSql = `
+                            SELECT user_id
+                            FROM team_members
+                            WHERE owner_user_id = ?
+                              AND name = ?
+                              AND invitation_status = 'accepted'
+                              AND user_id IS NOT NULL
+                            LIMIT 1
+                        `;
+
+                        db.query(
+                            assigneeSql,
+                            [req.userId, assigned_to],
+                            (assigneeErr, assignees) => {
+                                if (assigneeErr) {
+                                    console.error(
+                                        'Assignee lookup error:',
+                                        assigneeErr.message
+                                    );
+                                } else if (assignees.length) {
+                                    createNotification(
+                                        assignees[0].user_id,
+                                        project_id,
+                                        taskId,
+                                        'Task Assigned',
+                                        `A task was assigned to you: "${title.trim()}"`,
+                                        'task_assigned'
+                                    );
+                                }
+                            }
+                        );
+                    }
+
+                    return res.status(201).json({
+                        success: true,
+                        message: 'Task created successfully',
+                        id: taskId
                     });
-                }
-
-                // Send task creation response
-                res.status(201).json({
-                    success: true,
-                    message: 'Task created successfully',
-                    id: result.insertId
                 });
-            });
-        }
-    );
+            }
+        );
+    });
 });
-
 
 // ==========================================
 // UPDATE TASK
+// Admin: Edit all task details
+// Member: Update status of assigned tasks only
 // ==========================================
 
 router.put('/:id', (req, res) => {
     const { id } = req.params;
 
-    const {
-        project_id,
-        title,
-        description,
-        assigned_to,
-        priority,
-        status,
-        due_date
-    } = req.body;
-
-    if (!project_id || !title || !title.trim()) {
-        return res.status(400).json({
-            success: false,
-            message: 'Project ID and task title are required'
-        });
-    }
-
-    const allowedPriorities = ['Low', 'Medium', 'High'];
-    const allowedStatuses = ['To Do', 'In Progress', 'Completed'];
-
-    if (!allowedPriorities.includes(priority)) {
-        return res.status(400).json({
-            success: false,
-            message: 'Invalid task priority'
-        });
-    }
-
-    if (!allowedStatuses.includes(status)) {
-        return res.status(400).json({
-            success: false,
-            message: 'Invalid task status'
-        });
-    }
-
-    // Get previous assignee before updating
-    const previousSql = `
-        SELECT tasks.assigned_to
-        FROM tasks
-        INNER JOIN projects
-            ON projects.id = tasks.project_id
-        WHERE tasks.id = ?
-          AND projects.user_id = ?
-    `;
-
-    db.query(previousSql, [id, req.userId], (previousErr, previousRows) => {
-        if (previousErr) {
-            console.error('Previous assignee lookup error:', previousErr.message);
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error(roleErr.message);
 
             return res.status(500).json({
                 success: false,
-                message: 'Could not retrieve previous task details'
+                message: 'Could not verify user role'
             });
         }
 
-        if (previousRows.length === 0) {
-            return res.status(404).json({
+        if (!member) {
+            return res.status(403).json({
                 success: false,
-                message: 'Task not found'
+                message: 'No accepted team membership found'
             });
         }
 
-        const previousAssignee = previousRows[0].assigned_to || null;
-        const newAssignee = assigned_to || null;
+        const isAdmin = member.role === 'Admin';
+        const ownerId = isAdmin ? req.userId : member.owner_user_id;
 
-        const sql = `
-            UPDATE tasks
-            INNER JOIN projects AS destination_project
-                ON destination_project.id = ?
-                AND destination_project.user_id = ?
-            SET tasks.project_id = ?,
-                tasks.title = ?,
-                tasks.description = ?,
-                tasks.assigned_to = ?,
-                tasks.priority = ?,
-                tasks.status = ?,
-                tasks.completed_at = CASE
-                    WHEN ? = 'Completed'
-                    THEN COALESCE(tasks.completed_at, CURRENT_TIMESTAMP)
-                    ELSE NULL
-                END,
-                tasks.due_date = ?
-            WHERE tasks.id = ?
-              AND EXISTS (
-                  SELECT 1
-                  FROM projects AS current_project
-                  WHERE current_project.id = tasks.project_id
-                    AND current_project.user_id = ?
-              )
-        `;
+        if (!ownerId) {
+            return res.status(403).json({
+                success: false,
+                message: 'Team owner not found'
+            });
+        }
 
-        const values = [
-            project_id,
-            req.userId,
-            project_id,
-            title.trim(),
-            description || '',
-            newAssignee,
-            priority,
-            status,
-            status,
-            due_date || null,
-            id,
-            req.userId
-        ];
+        const { status } = req.body;
+        const allowedStatuses = ['To Do', 'In Progress', 'Completed'];
 
-        db.query(sql, values, (err, result) => {
-            if (err) {
-                console.error('Update task error:', err.message);
+        if (!allowedStatuses.includes(status)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid task status'
+            });
+        }
 
-                return res.status(500).json({
-                    success: false,
-                    message: 'Could not update task'
-                });
-            }
+        // ==========================================
+        // TEAM MEMBER: STATUS UPDATE ONLY
+        // ==========================================
 
-            if (result.affectedRows === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: 'Task not found'
-                });
-            }
-
-            logActivity(
-                req.userId,
-                project_id,
-                id,
-                'task_updated',
-                `Updated task "${title.trim()}"`
-            );
-
-            // Create task update notification
-            const notificationSql = `
-                INSERT INTO notifications
-                (user_id, project_id, task_id, title, message, type)
-                VALUES (?, ?, ?, ?, ?, ?)
+        if (!isAdmin) {
+            const checkSql = `
+                SELECT tasks.id, tasks.project_id, tasks.title
+                FROM tasks
+                INNER JOIN projects
+                    ON tasks.project_id = projects.id
+                WHERE tasks.id = ?
+                  AND projects.user_id = ?
+                  AND tasks.assigned_to = ?
             `;
 
-            const notificationValues = [
-                req.userId,
-                project_id,
-                id,
-                'Task Updated',
-                `You updated the task: "${title.trim()}"`,
-                'task_updated'
-            ];
-
             db.query(
-                notificationSql,
-                notificationValues,
-                (notificationErr, notificationResult) => {
-                    if (notificationErr) {
-                        console.error(
-                            'Task update notification error:',
-                            notificationErr.message
-                        );
-                    } else {
-                        console.log(
-                            'Task update notification inserted. ID:',
-                            notificationResult.insertId
-                        );
+                checkSql,
+                [id, ownerId, member.name],
+                (checkErr, tasks) => {
+                    if (checkErr) {
+                        console.error(checkErr.message);
+
+                        return res.status(500).json({
+                            success: false,
+                            message: 'Could not verify assigned task'
+                        });
                     }
+
+                    if (!tasks.length) {
+                        return res.status(403).json({
+                            success: false,
+                            message: 'You can only update tasks assigned to you'
+                        });
+                    }
+
+                    const task = tasks[0];
+
+                    const updateSql = `
+                        UPDATE tasks
+                        SET status = ?,
+                            completed_at = CASE
+                                WHEN ? = 'Completed'
+                                THEN COALESCE(completed_at, CURRENT_TIMESTAMP)
+                                ELSE NULL
+                            END
+                        WHERE id = ?
+                    `;
+
+                    db.query(
+                        updateSql,
+                        [status, status, id],
+                        (updateErr, result) => {
+                            if (updateErr) {
+                                console.error(updateErr.message);
+
+                                return res.status(500).json({
+                                    success: false,
+                                    message: 'Could not update task status'
+                                });
+                            }
+
+                            if (!result.affectedRows) {
+                                return res.status(404).json({
+                                    success: false,
+                                    message: 'Task not found'
+                                });
+                            }
+
+                            logActivity(
+                                req.userId,
+                                task.project_id,
+                                id,
+                                'task_updated',
+                                `Updated status of task "${task.title}" to ${status}`
+                            );
+
+                            createNotification(
+                                ownerId,
+                                task.project_id,
+                                id,
+                                'Task Status Updated',
+                                `${member.name} updated "${task.title}" to ${status}`,
+                                'task_updated'
+                            );
+
+                            return res.json({
+                                success: true,
+                                message: 'Task status updated successfully'
+                            });
+                        }
+                    );
                 }
             );
 
-            // Create reassignment notification only if assignee changed
-            if (previousAssignee !== newAssignee && newAssignee) {
-                const assignmentSql = `
-                    INSERT INTO notifications
-                    (user_id, project_id, task_id, title, message, type)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                `;
+            return;
+        }
 
-                const assignmentValues = [
-                    req.userId,
-                    project_id,
-                    id,
-                    'Task Reassigned',
-                    `You reassigned "${title.trim()}" from ${
-                        previousAssignee || 'Unassigned'
-                    } to ${newAssignee}.`,
-                    'task_reassigned'
-                ];
+        // ==========================================
+        // ADMIN: UPDATE ALL TASK DETAILS
+        // ==========================================
 
-                db.query(assignmentSql, assignmentValues, (assignmentErr) => {
-                    if (assignmentErr) {
-                        console.error(
-                            'Task reassignment notification error:',
-                            assignmentErr.message
-                        );
-                    } else {
-                        console.log(
-                            'Task reassignment notification created for:',
-                            newAssignee
+        const {
+            project_id,
+            title,
+            description,
+            assigned_to,
+            priority,
+            due_date
+        } = req.body;
+
+        if (!project_id || !title || !title.trim()) {
+            return res.status(400).json({
+                success: false,
+                message: 'Project ID and task title are required'
+            });
+        }
+
+        const allowedPriorities = ['Low', 'Medium', 'High'];
+
+        if (!allowedPriorities.includes(req.body.priority)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid task priority'
+            });
+        }
+
+        const previousSql = `
+            SELECT tasks.assigned_to
+            FROM tasks
+            INNER JOIN projects
+                ON projects.id = tasks.project_id
+            WHERE tasks.id = ?
+              AND projects.user_id = ?
+        `;
+
+        db.query(
+            previousSql,
+            [id, req.userId],
+            (previousErr, previousRows) => {
+                if (previousErr) {
+                    console.error(previousErr.message);
+
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not retrieve previous task details'
+                    });
+                }
+
+                if (!previousRows.length) {
+                    return res.status(404).json({
+                        success: false,
+                        message: 'Task not found'
+                    });
+                }
+
+                // Verify destination project belongs to Admin
+                db.query(
+                    'SELECT id FROM projects WHERE id = ? AND user_id = ?',
+                    [project_id, req.userId],
+                    (projectErr, projects) => {
+                        if (projectErr) {
+                            console.error(projectErr.message);
+
+                            return res.status(500).json({
+                                success: false,
+                                message: 'Could not verify destination project'
+                            });
+                        }
+
+                        if (!projects.length) {
+                            return res.status(403).json({
+                                success: false,
+                                message: 'You do not have access to the destination project'
+                            });
+                        }
+
+                        const previousAssignee =
+                            previousRows[0].assigned_to || null;
+
+                        const newAssignee = assigned_to || null;
+
+                        const updateSql = `
+                            UPDATE tasks
+                            SET project_id = ?,
+                                title = ?,
+                                description = ?,
+                                assigned_to = ?,
+                                priority = ?,
+                                status = ?,
+                                completed_at = CASE
+                                    WHEN ? = 'Completed'
+                                    THEN COALESCE(completed_at, CURRENT_TIMESTAMP)
+                                    ELSE NULL
+                                END,
+                                due_date = ?
+                            WHERE id = ?
+                              AND project_id IN (
+                                  SELECT id
+                                  FROM projects
+                                  WHERE user_id = ?
+                              )
+                        `;
+
+                        const values = [
+                            project_id,
+                            title.trim(),
+                            description || '',
+                            newAssignee,
+                            priority,
+                            status,
+                            status,
+                            due_date || null,
+                            id,
+                            req.userId
+                        ];
+
+                        db.query(
+                            updateSql,
+                            values,
+                            (updateErr, result) => {
+                                if (updateErr) {
+                                    console.error(updateErr.message);
+
+                                    return res.status(500).json({
+                                        success: false,
+                                        message: 'Could not update task'
+                                    });
+                                }
+
+                                if (!result.affectedRows) {
+                                    return res.status(404).json({
+                                        success: false,
+                                        message: 'Task not found'
+                                    });
+                                }
+
+                                logActivity(
+                                    req.userId,
+                                    project_id,
+                                    id,
+                                    'task_updated',
+                                    `Updated task "${title.trim()}"`
+                                );
+
+                                createNotification(
+                                    req.userId,
+                                    project_id,
+                                    id,
+                                    'Task Updated',
+                                    `You updated the task: "${title.trim()}"`,
+                                    'task_updated'
+                                );
+
+                                // Notify the new assignee if assignment changed
+                                if (
+                                    previousAssignee !== newAssignee &&
+                                    newAssignee
+                                ) {
+                                    const assigneeSql = `
+                                        SELECT user_id
+                                        FROM team_members
+                                        WHERE owner_user_id = ?
+                                          AND name = ?
+                                          AND invitation_status = 'accepted'
+                                          AND user_id IS NOT NULL
+                                        LIMIT 1
+                                    `;
+
+                                    db.query(
+                                        assigneeSql,
+                                        [req.userId, newAssignee],
+                                        (assigneeErr, assignees) => {
+                                            if (assigneeErr) {
+                                                console.error(
+                                                    assigneeErr.message
+                                                );
+                                            } else if (assignees.length) {
+                                                createNotification(
+                                                    assignees[0].user_id,
+                                                    project_id,
+                                                    id,
+                                                    'Task Assigned',
+                                                    `A task was assigned to you: "${title.trim()}"`,
+                                                    'task_assigned'
+                                                );
+                                            }
+                                        }
+                                    );
+                                }
+
+                                return res.json({
+                                    success: true,
+                                    message: 'Task updated successfully'
+                                });
+                            }
                         );
                     }
-                });
+                );
             }
-
-            res.json({
-                success: true,
-                message: 'Task updated successfully'
-            });
-        });
+        );
     });
 });
 
 // ==========================================
 // DELETE TASK
+// ADMIN ONLY
 // ==========================================
 
 router.delete('/:id', (req, res) => {
     const { id } = req.params;
 
-    // Retrieve task details before deletion
-    db.query(
-        `
-        SELECT tasks.project_id, tasks.title
-        FROM tasks
-        INNER JOIN projects ON tasks.project_id = projects.id
-        WHERE tasks.id = ?
-          AND projects.user_id = ?
-        `,
-        [id, req.userId],
-        (selectErr, tasks) => {
-            if (selectErr) {
-                console.error('Find task error:', selectErr.message);
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error(roleErr.message);
 
-                return res.status(500).json({
-                    success: false,
-                    message: 'Could not find task'
-                });
-            }
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify user role'
+            });
+        }
 
-            if (tasks.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: 'Task not found'
-                });
-            }
+        if (!member || member.role !== 'Admin') {
+            return res.status(403).json({
+                success: false,
+                message: 'Only Admin can delete tasks'
+            });
+        }
 
-            const task = tasks[0];
+        const selectSql = `
+            SELECT tasks.project_id, tasks.title
+            FROM tasks
+            INNER JOIN projects
+                ON tasks.project_id = projects.id
+            WHERE tasks.id = ?
+              AND projects.user_id = ?
+        `;
 
-            db.query(
-                `
-                DELETE tasks
-                FROM tasks
-                INNER JOIN projects ON tasks.project_id = projects.id
-                WHERE tasks.id = ?
-                  AND projects.user_id = ?
-                `,
-                [id, req.userId],
-                (err, result) => {
-                    if (err) {
-                        console.error('Delete task error:', err.message);
+        db.query(
+            selectSql,
+            [id, req.userId],
+            (selectErr, tasks) => {
+                if (selectErr) {
+                    console.error(selectErr.message);
 
-                        return res.status(500).json({
-                            success: false,
-                            message: 'Could not delete task'
-                        });
-                    }
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not find task'
+                    });
+                }
 
-                    if (result.affectedRows === 0) {
-                        return res.status(404).json({
-                            success: false,
-                            message: 'Task not found'
-                        });
-                    }
+                if (!tasks.length) {
+                    return res.status(404).json({
+                        success: false,
+                        message: 'Task not found'
+                    });
+                }
 
-                    // Log task deletion
-                logActivity(
-                    req.userId,
-                    task.project_id,
-                    id,
-                    'task_deleted',
-                    `Deleted task "${task.title}"`
-                );
+                const task = tasks[0];
 
-                // Create task deletion notification
-                const notificationSql = `
-                    INSERT INTO notifications
-                    (user_id, project_id, task_id, title, message, type)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                const deleteSql = `
+                    DELETE FROM tasks
+                    WHERE id = ?
+                      AND project_id IN (
+                          SELECT id
+                          FROM projects
+                          WHERE user_id = ?
+                      )
                 `;
 
-                const notificationValues = [
-                    req.userId,
-                    task.project_id,
-                    id,
-                    'Task Deleted',
-                    `You deleted the task: "${task.title}"`,
-                    'task_deleted'
-                ];
-
                 db.query(
-                    notificationSql,
-                    notificationValues,
-                    (notificationErr, notificationResult) => {
-                        if (notificationErr) {
-                            console.error(
-                                'Task deletion notification error:',
-                                notificationErr.message
-                            );
-                        } else {
-                            console.log(
-                                'Task deletion notification inserted. ID:',
-                                notificationResult.insertId
-                            );
+                    deleteSql,
+                    [id, req.userId],
+                    (err, result) => {
+                        if (err) {
+                            console.error(err.message);
+
+                            return res.status(500).json({
+                                success: false,
+                                message: 'Could not delete task'
+                            });
                         }
+
+                        if (!result.affectedRows) {
+                            return res.status(404).json({
+                                success: false,
+                                message: 'Task not found'
+                            });
+                        }
+
+                        logActivity(
+                            req.userId,
+                            task.project_id,
+                            id,
+                            'task_deleted',
+                            `Deleted task "${task.title}"`
+                        );
+
+                        createNotification(
+                            req.userId,
+                            task.project_id,
+                            id,
+                            'Task Deleted',
+                            `You deleted the task: "${task.title}"`,
+                            'task_deleted'
+                        );
+
+                        return res.json({
+                            success: true,
+                            message: 'Task deleted successfully'
+                        });
                     }
                 );
-
-                res.json({
-                    success: true,
-                    message: 'Task deleted successfully'
-                });
-                }
-            );
-        }
-    );
+            }
+        );
+    });
 });
 
 // ==========================================
-// GET COMMENTS
+// GET TASK COMMENTS
+// Admin: All tasks in owned projects
+// Member: Assigned tasks only
 // ==========================================
 
 router.get('/:id/comments', (req, res) => {
     const { id } = req.params;
 
-    const sql = `
-        SELECT task_comments.*
-        FROM task_comments
-        INNER JOIN tasks
-            ON task_comments.task_id = tasks.id
-        INNER JOIN projects
-            ON tasks.project_id = projects.id
-        WHERE task_comments.task_id = ?
-          AND projects.user_id = ?
-        ORDER BY task_comments.created_at ASC
-    `;
-
-    db.query(sql, [id, req.userId], (err, results) => {
-        if (err) {
-            console.error('Get comments error:', err.message);
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error(roleErr.message);
 
             return res.status(500).json({
                 success: false,
-                message: 'Could not load comments'
+                message: 'Could not verify user role'
             });
         }
 
-        res.json({
-            success: true,
-            count: results.length,
-            comments: results
+        if (!member) {
+            return res.status(403).json({
+                success: false,
+                message: 'No accepted team membership found'
+            });
+        }
+
+        const ownerId = member.role === 'Admin'
+            ? req.userId
+            : member.owner_user_id;
+
+        let sql = `
+            SELECT task_comments.*
+            FROM task_comments
+            INNER JOIN tasks
+                ON task_comments.task_id = tasks.id
+            INNER JOIN projects
+                ON tasks.project_id = projects.id
+            WHERE task_comments.task_id = ?
+              AND projects.user_id = ?
+        `;
+
+        const values = [id, ownerId];
+
+        if (member.role !== 'Admin') {
+            sql += ' AND tasks.assigned_to = ?';
+            values.push(member.name);
+        }
+
+        sql += ' ORDER BY task_comments.created_at ASC';
+
+        db.query(sql, values, (err, results) => {
+            if (err) {
+                console.error(err.message);
+
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not load comments'
+                });
+            }
+
+            return res.json({
+                success: true,
+                count: results.length,
+                comments: results
+            });
         });
     });
 });
 
 // ==========================================
-// ADD COMMENT
+// ADD TASK COMMENT
+// Admin: Any task in owned projects
+// Member: Assigned tasks only
 // ==========================================
-
 
 router.post('/:id/comments', (req, res) => {
     const { id } = req.params;
-    const { comment, author_name } = req.body;
+    const { comment } = req.body;
 
     if (!comment || !comment.trim()) {
         return res.status(400).json({
@@ -671,20 +927,46 @@ router.post('/:id/comments', (req, res) => {
         });
     }
 
-    // Verify task ownership and retrieve project ID
-    db.query(
-        `
-        SELECT tasks.id, tasks.project_id
-        FROM tasks
-        INNER JOIN projects
-            ON tasks.project_id = projects.id
-        WHERE tasks.id = ?
-          AND projects.user_id = ?
-        `,
-        [id, req.userId],
-        (err, tasks) => {
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error(roleErr.message);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify user role'
+            });
+        }
+
+        if (!member) {
+            return res.status(403).json({
+                success: false,
+                message: 'No accepted team membership found'
+            });
+        }
+
+        const ownerId = member.role === 'Admin'
+            ? req.userId
+            : member.owner_user_id;
+
+        let checkSql = `
+            SELECT tasks.id, tasks.project_id
+            FROM tasks
+            INNER JOIN projects
+                ON tasks.project_id = projects.id
+            WHERE tasks.id = ?
+              AND projects.user_id = ?
+        `;
+
+        const checkValues = [id, ownerId];
+
+        if (member.role !== 'Admin') {
+            checkSql += ' AND tasks.assigned_to = ?';
+            checkValues.push(member.name);
+        }
+
+        db.query(checkSql, checkValues, (err, tasks) => {
             if (err) {
-                console.error('Check task error:', err.message);
+                console.error(err.message);
 
                 return res.status(500).json({
                     success: false,
@@ -692,25 +974,27 @@ router.post('/:id/comments', (req, res) => {
                 });
             }
 
-            if (tasks.length === 0) {
-                return res.status(404).json({
+            if (!tasks.length) {
+                return res.status(403).json({
                     success: false,
-                    message: 'Task not found'
+                    message: 'You do not have access to this task'
                 });
             }
 
-            const sql = `
+            const task = tasks[0];
+
+            const insertSql = `
                 INSERT INTO task_comments
                 (task_id, author_name, comment)
                 VALUES (?, ?, ?)
             `;
 
             db.query(
-                sql,
-                [id, author_name || 'You', comment.trim()],
-                (err, result) => {
-                    if (err) {
-                        console.error('Add comment error:', err.message);
+                insertSql,
+                [id, member.name, comment.trim()],
+                (insertErr, result) => {
+                    if (insertErr) {
+                        console.error(insertErr.message);
 
                         return res.status(500).json({
                             success: false,
@@ -720,183 +1004,151 @@ router.post('/:id/comments', (req, res) => {
 
                     logActivity(
                         req.userId,
-                        tasks[0].project_id,
+                        task.project_id,
                         id,
                         'comment_added',
                         `Added a comment to task ID ${id}`
                     );
 
-                    // Create comment notification
-                    const notificationSql = `
-                        INSERT INTO notifications
-                        (user_id, project_id, task_id, title, message, type)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    `;
-
-                    const notificationValues = [
-                        req.userId,
-                        tasks[0].project_id,
+                    createNotification(
+                        ownerId,
+                        task.project_id,
                         id,
                         'New Comment Added',
-                        `You added a comment to task ID ${id}`,
+                        `${member.name} added a comment to task ID ${id}`,
                         'comment_added'
-                    ];
-
-                    db.query(
-                        notificationSql,
-                        notificationValues,
-                        (notificationErr, notificationResult) => {
-                            if (notificationErr) {
-                                console.error(
-                                    'Comment notification error:',
-                                    notificationErr.message
-                                );
-                            } else {
-                                console.log(
-                                    'Comment notification inserted. ID:',
-                                    notificationResult.insertId
-                                );
-                            }
-                        }
                     );
 
-                    res.status(201).json({
+                    return res.status(201).json({
                         success: true,
                         message: 'Comment added successfully',
                         id: result.insertId
                     });
                 }
             );
-        }
-    );
+        });
+    });
 });
 
 // ==========================================
 // DELETE COMMENT
+// ADMIN ONLY
 // ==========================================
-
 
 router.delete('/:taskId/comments/:commentId', (req, res) => {
     const { taskId, commentId } = req.params;
 
-    // Retrieve comment and project details before deletion
-    db.query(
-        `
-        SELECT
-            task_comments.comment,
-            tasks.project_id
-        FROM task_comments
-        INNER JOIN tasks
-            ON task_comments.task_id = tasks.id
-        INNER JOIN projects
-            ON tasks.project_id = projects.id
-        WHERE task_comments.id = ?
-          AND task_comments.task_id = ?
-          AND projects.user_id = ?
-        `,
-        [commentId, taskId, req.userId],
-        (selectErr, comments) => {
-            if (selectErr) {
-                console.error('Find comment error:', selectErr.message);
+    getMembership(req.userId, (roleErr, member) => {
+        if (roleErr) {
+            console.error(roleErr.message);
 
-                return res.status(500).json({
-                    success: false,
-                    message: 'Could not find comment'
-                });
-            }
+            return res.status(500).json({
+                success: false,
+                message: 'Could not verify user role'
+            });
+        }
 
-            if (comments.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: 'Comment not found'
-                });
-            }
+        if (!member || member.role !== 'Admin') {
+            return res.status(403).json({
+                success: false,
+                message: 'Only Admin can delete comments'
+            });
+        }
 
-            const commentData = comments[0];
+        const selectSql = `
+            SELECT
+                task_comments.comment,
+                tasks.project_id
+            FROM task_comments
+            INNER JOIN tasks
+                ON task_comments.task_id = tasks.id
+            INNER JOIN projects
+                ON tasks.project_id = projects.id
+            WHERE task_comments.id = ?
+              AND task_comments.task_id = ?
+              AND projects.user_id = ?
+        `;
 
-            const sql = `
-                DELETE task_comments
-                FROM task_comments
-                INNER JOIN tasks
-                    ON task_comments.task_id = tasks.id
-                INNER JOIN projects
-                    ON tasks.project_id = projects.id
-                WHERE task_comments.id = ?
-                  AND task_comments.task_id = ?
-                  AND projects.user_id = ?
-            `;
+        db.query(
+            selectSql,
+            [commentId, taskId, req.userId],
+            (selectErr, comments) => {
+                if (selectErr) {
+                    console.error(selectErr.message);
 
-            db.query(
-                sql,
-                [commentId, taskId, req.userId],
-                (err, result) => {
-                    if (err) {
-                        console.error('Delete comment error:', err.message);
-
-                        return res.status(500).json({
-                            success: false,
-                            message: 'Could not delete comment'
-                        });
-                    }
-
-                    if (result.affectedRows === 0) {
-                        return res.status(404).json({
-                            success: false,
-                            message: 'Comment not found'
-                        });
-                    }
-
-                    // Log comment deletion
-                    logActivity(
-                        req.userId,
-                        commentData.project_id,
-                        taskId,
-                        'comment_deleted',
-                        `Deleted a comment from task ID ${taskId}`
-                    );
-
-                    // Create comment deletion notification
-                    const notificationSql = `
-                        INSERT INTO notifications
-                        (user_id, project_id, task_id, title, message, type)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    `;
-
-                    const notificationValues = [
-                        req.userId,
-                        commentData.project_id,
-                        taskId,
-                        'Comment Deleted',
-                        `You deleted a comment from task ID ${taskId}`,
-                        'comment_deleted'
-                    ];
-
-                    db.query(
-                        notificationSql,
-                        notificationValues,
-                        (notificationErr, notificationResult) => {
-                            if (notificationErr) {
-                                console.error(
-                                    'Comment deletion notification error:',
-                                    notificationErr.message
-                                );
-                            } else {
-                                console.log(
-                                    'Comment deletion notification inserted. ID:',
-                                    notificationResult.insertId
-                                );
-                            }
-                        }
-                    );
-
-                    res.json({
-                        success: true,
-                        message: 'Comment deleted successfully'
+                    return res.status(500).json({
+                        success: false,
+                        message: 'Could not find comment'
                     });
                 }
-            );
-        }
-    );
+
+                if (!comments.length) {
+                    return res.status(404).json({
+                        success: false,
+                        message: 'Comment not found'
+                    });
+                }
+
+                const commentData = comments[0];
+
+                const deleteSql = `
+                    DELETE task_comments
+                    FROM task_comments
+                    INNER JOIN tasks
+                        ON task_comments.task_id = tasks.id
+                    INNER JOIN projects
+                        ON tasks.project_id = projects.id
+                    WHERE task_comments.id = ?
+                      AND task_comments.task_id = ?
+                      AND projects.user_id = ?
+                `;
+
+                db.query(
+                    deleteSql,
+                    [commentId, taskId, req.userId],
+                    (err, result) => {
+                        if (err) {
+                            console.error(err.message);
+
+                            return res.status(500).json({
+                                success: false,
+                                message: 'Could not delete comment'
+                            });
+                        }
+
+                        if (!result.affectedRows) {
+                            return res.status(404).json({
+                                success: false,
+                                message: 'Comment not found'
+                            });
+                        }
+
+                        logActivity(
+                            req.userId,
+                            commentData.project_id,
+                            taskId,
+                            'comment_deleted',
+                            `Deleted a comment from task ID ${taskId}`
+                        );
+
+                        createNotification(
+                            req.userId,
+                            commentData.project_id,
+                            taskId,
+                            'Comment Deleted',
+                            `You deleted a comment from task ID ${taskId}`,
+                            'comment_deleted'
+                        );
+
+                        return res.json({
+                            success: true,
+                            message: 'Comment deleted successfully'
+                        });
+                    }
+                );
+            }
+        );
+    });
 });
 
 // ==========================================
