@@ -54,6 +54,7 @@ type Meeting = {
   participants: string
   status: 'Upcoming' | 'Scheduled' | 'Live' | 'Completed' | 'Cancelled'
   room_id: string
+  owner_user_id: string
   scheduled_at?: string
   description?: string | null
 }
@@ -112,6 +113,7 @@ function Meetings() {
     videoError,
     clearVideoError,
     joinRoom,
+    joinScheduledMeeting,
     leaveCall: leaveSharedCall,
   } = useVideoCall()
 
@@ -203,6 +205,7 @@ function Meetings() {
           : 'Upcoming'
       ) as Meeting['status'],
       room_id: meeting.room_id,
+      owner_user_id: meeting.owner_user_id,
       scheduled_at: meeting.scheduled_at,
       description: meeting.description || null,
     }
@@ -634,6 +637,40 @@ function Meetings() {
         error instanceof Error
           ? error.message
           : 'Unable to join video call.'
+      )
+    }
+  }
+
+  const startOrJoinScheduledMeeting = async (
+    meetingId: number,
+    id: string,
+    isOrganizer: boolean
+  ) => {
+    const cleanRoomId = id.trim()
+
+    if (!cleanRoomId) {
+      setLocalVideoError('Meeting room ID is missing.')
+      return
+    }
+
+    if (activeCall) {
+      setLocalVideoError(
+        'Please leave your current call before joining another meeting.'
+      )
+      return
+    }
+
+    setLocalVideoError('')
+    clearVideoError()
+    setRoomId(cleanRoomId)
+
+    try {
+      await joinScheduledMeeting(meetingId, cleanRoomId, isOrganizer)
+    } catch (error) {
+      setLocalVideoError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to join scheduled meeting.'
       )
     }
   }
@@ -1771,13 +1808,16 @@ function Meetings() {
                   )}
 
                   {invitation.invitation_status === 'Accepted' &&
-                    invitation.meeting_status !== 'Cancelled' && (
+                    invitation.meeting_status === 'Live' && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setRoomId(invitation.room_id)
-                          startOrJoinCall(invitation.room_id)
-                        }}
+                        onClick={() =>
+                          startOrJoinScheduledMeeting(
+                            invitation.meeting_id,
+                            invitation.room_id,
+                            false
+                          )
+                        }
                         disabled={loadingVideo || Boolean(activeCall)}
                         className="rounded-lg bg-violet-600 px-4 py-2 text-sm hover:bg-violet-500 disabled:opacity-50"
                       >
@@ -2111,13 +2151,18 @@ function Meetings() {
                       <Trash2 size={16} />
                     </button>
 
-                    {(meeting.status === 'Upcoming' ||
-                      meeting.status === 'Scheduled' ||
+                    {(meeting.status === 'Scheduled' ||
                       meeting.status === 'Live') && (
                       <button
                         type="button"
-                        title="Start or join this meeting's video room"
-                        onClick={() => startOrJoinCall(meeting.room_id)}
+                        title="Start or join scheduled meeting"
+                        onClick={() =>
+                          startOrJoinScheduledMeeting(
+                            meeting.id,
+                            meeting.room_id,
+                            meeting.owner_user_id === userId
+                          )
+                        }
                         disabled={loadingVideo || Boolean(activeCall)}
                         className="rounded-lg bg-violet-600/20 p-2 text-violet-300 hover:bg-violet-600/40 disabled:opacity-50"
                       >
