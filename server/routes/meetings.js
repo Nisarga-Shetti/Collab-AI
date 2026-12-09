@@ -3,7 +3,6 @@ const router = express.Router();
 
 const db = require('../db');
 const { getAuth } = require('@clerk/express');
-
 const { StreamClient } = require('@stream-io/node-sdk');
 
 const streamClient = new StreamClient(
@@ -461,8 +460,6 @@ router.put('/:id/minutes', (req, res) => {
                 });
             }
 
-            // Check existence separately because MySQL may report
-            // zero affected rows when the minutes are unchanged.
             if (result.affectedRows === 0) {
                 return db.query(
                     'SELECT id FROM meetings WHERE id = ? AND owner_user_id = ?',
@@ -798,6 +795,7 @@ router.post('/:id/start', (req, res) => {
 // ==========================================
 // UPDATE MEETING STATUS
 // ==========================================
+
 router.patch('/:id/status', (req, res) => {
     const meetingId = Number(req.params.id);
     const { status } = req.body;
@@ -883,19 +881,29 @@ router.post('/:id/join', (req, res) => {
             m.room_id,
             m.status,
             m.scheduled_at,
+
             CASE
                 WHEN m.owner_user_id = ? THEN 1
                 ELSE 0
             END AS is_organizer,
+
             CASE
                 WHEN mp.user_id IS NOT NULL THEN 1
                 ELSE 0
-            END AS is_accepted
+            END AS is_accepted,
+
+            CASE
+                WHEN m.scheduled_at <= NOW() THEN 1
+                ELSE 0
+            END AS time_reached
+
         FROM meetings m
+
         LEFT JOIN meeting_participants mp
             ON mp.meeting_id = m.id
             AND mp.user_id = ?
             AND mp.invitation_status = 'Accepted'
+
         WHERE m.id = ?
     `;
 
@@ -935,14 +943,15 @@ router.post('/:id/join', (req, res) => {
                 });
             }
 
-            if (new Date(meeting.scheduled_at).getTime() > Date.now()) {
+            // Check schedule using MySQL time.
+            if (!meeting.time_reached) {
                 return res.status(403).json({
                     success: false,
                     message: 'The scheduled meeting time has not arrived'
                 });
             }
 
-            res.json({
+            return res.json({
                 success: true,
                 message: 'Meeting access approved',
                 room_id: meeting.room_id
@@ -1028,6 +1037,7 @@ router.get('/:id/attendance', (req, res) => {
 // ==========================================
 // UPDATE MEETING ATTENDANCE
 // ==========================================
+
 router.patch('/:id/attendance/:participantId', (req, res) => {
     const meetingId = Number(req.params.id);
     const participantId = Number(req.params.participantId);
@@ -1052,7 +1062,6 @@ router.patch('/:id/attendance/:participantId', (req, res) => {
         });
     }
 
-    // Verify that the meeting is Live and its scheduled time has arrived.
     const meetingSql = `
         SELECT id, status, scheduled_at,
                (scheduled_at <= NOW()) AS time_reached
