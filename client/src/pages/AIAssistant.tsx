@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '@clerk/react'
+import AIMascot, { type MascotState } from '../components/AIMascot'
 import {
   Bot,
   Send,
@@ -33,6 +34,8 @@ function AIAssistant() {
 
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
+  const [mascotState, setMascotState] = useState<MascotState>('idle')
+  
 
   const suggestions = [
     {
