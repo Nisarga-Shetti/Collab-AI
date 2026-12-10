@@ -1,3 +1,4 @@
+import AIMascot from './components/AIMascot'
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
 import { VideoCallProvider } from './context/VideoCallContext'
@@ -1144,6 +1145,29 @@ function App() {
             </Suspense>
           </section>
         </main>
+
+
+
+{/* CollabAI Mechanical Robot */}
+<button
+  type="button"
+  onClick={() => {
+    setActiveMenu('AI Assistant')
+    setSidebarOpen(false)
+  }}
+  aria-label="Open AI Assistant"
+  title="Ask AI"
+  className="fixed bottom-2 left-3 z-[60] w-[165px] h-[195px] p-0 border-0 bg-transparent cursor-pointer hover:scale-105 transition-transform duration-300"
+>
+  <img
+    src="/ai-robot-reference.png"
+    alt="CollabAI Mechanical Robot"
+    className="w-full h-full object-contain"
+  />
+</button>
+
+
+
       </div>
     </VideoCallProvider>
   )
