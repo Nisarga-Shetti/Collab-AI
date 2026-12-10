@@ -76,6 +76,7 @@ function AIAssistant() {
     setMessages((previous) => [...previous, userMessage])
     setInput('')
     setLoading(true)
+    setMascotState('thinking')
 
     try {
       const token = await getToken()
@@ -111,6 +112,7 @@ function AIAssistant() {
       }
 
       setMessages((previous) => [...previous, assistantMessage])
+      setMascotState('speaking')
     } catch (error) {
       const errorMessage =
         error instanceof Error
@@ -127,6 +129,7 @@ function AIAssistant() {
       ])
     } finally {
       setLoading(false)
+      setMascotState('idle')
     }
   }
 
