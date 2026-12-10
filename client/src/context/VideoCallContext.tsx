@@ -7,13 +7,16 @@ import {
   Suspense,
 } from 'react'
 import type { ReactNode } from 'react'
+
 import {
   StreamVideo,
   StreamVideoClient,
   CallingState,
   useCalls,
 } from '@stream-io/video-react-sdk'
+
 import type { Call } from '@stream-io/video-react-sdk'
+
 import { useAuth } from '@clerk/react'
 import { Phone, PhoneOff, Video } from 'lucide-react'
 
@@ -49,16 +52,20 @@ type VideoCallContextType = {
   incomingCall: Call | null
   loadingVideo: boolean
   videoError: string
+
   joinRoom: (roomId: string) => Promise<void>
+
   joinScheduledMeeting: (
     meetingId: number,
     roomId: string,
     isOrganizer: boolean
   ) => Promise<void>
+
   startDirectCall: (
     targetUserId: string,
     mode: 'audio' | 'video'
   ) => Promise<void>
+
   acceptIncomingCall: () => Promise<void>
   declineIncomingCall: () => Promise<void>
   leaveCall: () => Promise<void>
@@ -88,8 +95,7 @@ function IncomingCallWatcher({
   return null
 }
 
-// Global active call screen.
-// It is rendered by the provider, not by the Messages page.
+// Active video and voice call interface.
 function ActiveCallScreen() {
   const { activeCall, leaveCall } = useVideoCall()
 
@@ -106,21 +112,25 @@ function ActiveCallScreen() {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] bg-[#090611]/95 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
-      <div className="w-full max-w-5xl h-[85vh] max-h-[850px] rounded-2xl overflow-hidden border border-violet-500/30 bg-[#100c1d] flex flex-col shadow-2xl shadow-violet-950/40">
-        <div className="h-16 px-5 flex items-center justify-between border-b border-white/10 shrink-0">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#090611]/95 p-3 backdrop-blur-sm sm:p-6">
+      <div className="flex h-[85vh] max-h-[850px] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-violet-500/30 bg-[#100c1d] shadow-2xl shadow-violet-950/40">
+
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-white/10 px-5">
           <div>
             <h3 className="font-semibold text-white">
               {isAudioCall ? 'Voice Call' : 'Video Call'}
             </h3>
+
             <p className="text-xs text-gray-400">
-              {isAudioCall ? 'Audio connection' : 'Video connection'}
+              {isAudioCall
+                ? 'Audio connection'
+                : 'Video connection'}
             </p>
           </div>
 
           <button
             onClick={() => void endCall()}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-medium transition"
+            className="flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-red-500"
             type="button"
           >
             <PhoneOff size={17} />
@@ -128,22 +138,22 @@ function ActiveCallScreen() {
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 p-3 sm:p-5">
+        <div className="min-h-0 flex-1 p-3 sm:p-5">
           <Suspense
             fallback={
-              <div className="h-full flex items-center justify-center text-gray-400">
+              <div className="flex h-full items-center justify-center text-gray-400">
                 Loading call interface...
               </div>
             }
           >
             <StreamCall call={activeCall}>
               <StreamTheme>
-                <div className="h-full flex flex-col">
-                  <div className="flex-1 min-h-0 overflow-hidden">
+                <div className="flex h-full flex-col">
+                  <div className="min-h-0 flex-1 overflow-hidden">
                     <SpeakerLayout />
                   </div>
 
-                  <div className="pt-4 flex justify-center">
+                  <div className="flex justify-center pt-4">
                     <CallControls />
                   </div>
                 </div>
@@ -167,10 +177,15 @@ export function VideoCallProvider({
     useState<StreamVideoClient | null>(null)
 
   const [activeCall, setActiveCall] = useState<Call | null>(null)
-  const [incomingCall, setIncomingCall] = useState<Call | null>(null)
+
+  const [incomingCall, setIncomingCall] =
+    useState<Call | null>(null)
+
   const [loadingVideo, setLoadingVideo] = useState(false)
+
   const [videoError, setVideoError] = useState('')
 
+  // Initialize Stream Video client.
   useEffect(() => {
     let cancelled = false
     let client: StreamVideoClient | null = null
@@ -207,6 +222,14 @@ export function VideoCallProvider({
           )
         }
 
+        if (!data.apiKey || !data.userId || !data.token) {
+          throw new Error('Invalid video service credentials.')
+        }
+
+        if (data.userId !== userId) {
+          throw new Error('Video user authentication mismatch.')
+        }
+
         client = new StreamVideoClient({
           apiKey: data.apiKey,
           user: {
@@ -223,6 +246,8 @@ export function VideoCallProvider({
         setVideoError('')
         setVideoClient(client)
       } catch (error) {
+        console.error('VIDEO CLIENT INITIALIZATION ERROR:', error)
+
         if (!cancelled) {
           setVideoError(
             error instanceof Error
@@ -246,10 +271,11 @@ export function VideoCallProvider({
     }
   }, [getToken, userId, isLoaded, isSignedIn])
 
+  // Instant meeting.
   const joinRoom = async (roomId: string) => {
     if (!videoClient) {
       throw new Error(
-        'Video service is still connecting. Please try again.'
+        'Video service is not ready. Please refresh and try again.'
       )
     }
 
@@ -266,25 +292,44 @@ export function VideoCallProvider({
     setLoadingVideo(true)
     setVideoError('')
 
-    try {
-      const call = videoClient.call('default', cleanRoomId)
+    let call: Call | null = null
 
-      await call.join({ create: true })
+    try {
+      console.log('Starting instant video meeting:', cleanRoomId)
+
+      call = videoClient.call('default', cleanRoomId)
+
+      await call.join({
+        create: true,
+      })
+
+      console.log('Instant video meeting connected.')
 
       setActiveCall(call)
     } catch (error) {
+      console.error('INSTANT VIDEO CALL ERROR:', error)
+
+      if (call) {
+        try {
+          await call.leave()
+        } catch (cleanupError) {
+          console.error('Instant call cleanup error:', cleanupError)
+        }
+      }
+
       const message =
         error instanceof Error
           ? error.message
-          : 'Unable to join the meeting.'
+          : 'Unable to connect to the video meeting.'
 
       setVideoError(message)
-      throw error
+      throw new Error(message)
     } finally {
       setLoadingVideo(false)
     }
   }
 
+  // Scheduled meeting.
   const joinScheduledMeeting = async (
     meetingId: number,
     roomId: string,
@@ -292,7 +337,7 @@ export function VideoCallProvider({
   ) => {
     if (!videoClient) {
       throw new Error(
-        'Video service is still connecting. Please try again.'
+        'Video service is not ready. Please try again.'
       )
     }
 
@@ -312,6 +357,8 @@ export function VideoCallProvider({
 
     setLoadingVideo(true)
     setVideoError('')
+
+    let call: Call | null = null
 
     try {
       const token = await getToken()
@@ -344,27 +391,40 @@ export function VideoCallProvider({
         throw new Error('Meeting room verification failed.')
       }
 
-      const call = videoClient.call(
+      call = videoClient.call(
         'collabai_meeting',
         cleanRoomId
       )
 
-      await call.join({ create: false })
+      await call.join({
+        create: false,
+      })
 
       setActiveCall(call)
     } catch (error) {
+      console.error('SCHEDULED MEETING ERROR:', error)
+
+      if (call) {
+        try {
+          await call.leave()
+        } catch (cleanupError) {
+          console.error('Scheduled call cleanup error:', cleanupError)
+        }
+      }
+
       const message =
         error instanceof Error
           ? error.message
           : 'Unable to join the scheduled meeting.'
 
       setVideoError(message)
-      throw error
+      throw new Error(message)
     } finally {
       setLoadingVideo(false)
     }
   }
 
+  // Direct voice or video call.
   const startDirectCall = async (
     targetUserId: string,
     mode: 'audio' | 'video'
@@ -386,6 +446,8 @@ export function VideoCallProvider({
     setLoadingVideo(true)
     setVideoError('')
 
+    let call: Call | null = null
+
     try {
       const callType =
         mode === 'audio' ? 'audio_call' : 'default'
@@ -394,7 +456,7 @@ export function VideoCallProvider({
         .toString(36)
         .slice(2, 9)}`
 
-      const call = videoClient.call(callType, callId)
+      call = videoClient.call(callType, callId)
 
       await call.getOrCreate({
         ring: true,
@@ -409,18 +471,29 @@ export function VideoCallProvider({
 
       setActiveCall(call)
     } catch (error) {
+      console.error('DIRECT CALL ERROR:', error)
+
+      if (call) {
+        try {
+          await call.leave()
+        } catch (cleanupError) {
+          console.error('Direct call cleanup error:', cleanupError)
+        }
+      }
+
       const message =
         error instanceof Error
           ? error.message
           : 'Unable to start the call.'
 
       setVideoError(message)
-      throw error
+      throw new Error(message)
     } finally {
       setLoadingVideo(false)
     }
   }
 
+  // Accept incoming call.
   const acceptIncomingCall = async () => {
     if (!incomingCall) {
       throw new Error('There is no incoming call to accept.')
@@ -441,22 +514,26 @@ export function VideoCallProvider({
       setActiveCall(incomingCall)
       setIncomingCall(null)
     } catch (error) {
+      console.error('ACCEPT CALL ERROR:', error)
+
       const message =
         error instanceof Error
           ? error.message
           : 'Unable to accept the incoming call.'
 
       setVideoError(message)
-      throw error
+      throw new Error(message)
     } finally {
       setLoadingVideo(false)
     }
   }
 
+  // Decline incoming call.
   const declineIncomingCall = async () => {
     if (!incomingCall) return
 
     const callToDecline = incomingCall
+
     setIncomingCall(null)
 
     try {
@@ -466,6 +543,7 @@ export function VideoCallProvider({
       })
     } catch (error) {
       console.error('Unable to decline incoming call:', error)
+
       setVideoError(
         error instanceof Error
           ? error.message
@@ -474,6 +552,7 @@ export function VideoCallProvider({
     }
   }
 
+  // Leave active call.
   const leaveCall = async () => {
     if (!activeCall) return
 
@@ -514,7 +593,9 @@ export function VideoCallProvider({
           <IncomingCallWatcher
             onIncomingCall={setIncomingCall}
           />
+
           {children}
+
           <ActiveCallScreen />
         </StreamVideo>
       ) : (
@@ -526,6 +607,7 @@ export function VideoCallProvider({
   )
 }
 
+// Incoming call notification.
 function IncomingCallNotification() {
   const {
     incomingCall,
@@ -553,6 +635,7 @@ function IncomingCallNotification() {
           <h3 className="font-semibold text-white">
             Incoming {isAudioCall ? 'Voice' : 'Video'} Call
           </h3>
+
           <p className="text-sm text-gray-400">
             Someone from your team is calling you.
           </p>

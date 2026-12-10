@@ -1,4 +1,3 @@
-
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import { useAuth } from '@clerk/react'
 import { VideoCallProvider } from './context/VideoCallContext'
