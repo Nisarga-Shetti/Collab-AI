@@ -22,3 +22,68 @@ body {
 button {
   cursor: pointer;
 }
+
+
+/* CollabAI Robot Floating Animation */
+.robot-float {
+  transform-origin: center;
+  animation: robotFloat 3s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Smooth floating movement */
+@keyframes robotFloat {
+  0%, 100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+
+  50% {
+    transform: translateY(-13px) rotate(2deg);
+  }
+}
+
+/* Funny playful movement on hover */
+.robot-float:hover {
+  animation: robotWiggle 0.65s ease-in-out infinite;
+}
+
+@keyframes robotWiggle {
+  0%, 100% {
+    transform: translateY(-5px) rotate(-5deg);
+  }
+
+  25% {
+    transform: translateY(-12px) rotate(6deg);
+  }
+
+  50% {
+    transform: translateY(-3px) rotate(-6deg);
+  }
+
+  75% {
+    transform: translateY(-10px) rotate(5deg);
+  }
+}
+
+/* Little jump when clicked */
+.robot-float:active {
+  animation: robotJump 0.4s ease-in-out;
+}
+
+@keyframes robotJump {
+  0%, 100% {
+    transform: translateY(0) scale(1);
+  }
+
+  50% {
+    transform: translateY(-25px) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .robot-float,
+  .robot-float:hover,
+  .robot-float:active {
+    animation: none;
+  }
+}

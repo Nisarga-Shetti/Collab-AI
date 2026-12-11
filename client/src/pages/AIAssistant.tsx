@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 import { useAuth } from '@clerk/react'
 import {
@@ -73,6 +74,7 @@ function AIAssistant() {
     setMessages((previous) => [...previous, userMessage])
     setInput('')
     setLoading(true)
+
     try {
       const token = await getToken()
 
@@ -137,12 +139,10 @@ function AIAssistant() {
     ])
 
     setInput('')
-    setMascotState('idle')
   }
 
   return (
     <div className="space-y-6">
-
       {/* Heading */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -217,131 +217,101 @@ function AIAssistant() {
         </div>
       </div>
 
-      {/* Chat and 3D Mascot Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-
-        {/* Chat Window */}
-        <div className="lg:col-span-2 rounded-2xl bg-[#171126] border border-purple-900/30 overflow-hidden">
-
-          {/* Chat Header */}
-          <div className="p-5 border-b border-purple-900/30 flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-600/20 flex items-center justify-center">
-              <Bot size={21} className="text-purple-300" />
-            </div>
-
-            <div>
-              <h3 className="font-semibold">AI Chat</h3>
-              <p className="text-xs text-green-400">
-                AI assistant connected
-              </p>
-            </div>
+      {/* Full Width AI Chat */}
+      <div className="w-full rounded-2xl bg-[#171126] border border-purple-900/30 overflow-hidden">
+        {/* Chat Header */}
+        <div className="p-5 border-b border-purple-900/30 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-purple-600/20 flex items-center justify-center">
+            <Bot size={21} className="text-purple-300" />
           </div>
 
-          {/* Messages */}
-          <div className="h-[380px] overflow-y-auto p-5 space-y-5">
-            {messages.map((message) => (
-              <div
-                key={message.id}
-                className={`flex gap-3 ${
-                  message.role === 'user'
-                    ? 'justify-end'
-                    : 'justify-start'
-                }`}
-              >
-                {message.role === 'assistant' && (
-                  <div className="w-9 h-9 shrink-0 rounded-xl bg-purple-600/20 flex items-center justify-center">
-                    <Bot size={19} className="text-purple-300" />
-                  </div>
-                )}
+          <div>
+            <h3 className="font-semibold">AI Chat</h3>
+            <p className="text-xs text-green-400">
+              AI assistant connected
+            </p>
+          </div>
+        </div>
 
-                <div
-                  className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap break-words ${
-                    message.role === 'user'
-                      ? 'bg-purple-600 text-white'
-                      : 'bg-[#241b35] text-gray-200'
-                  }`}
-                >
-                  {message.content}
-                </div>
-
-                {message.role === 'user' && (
-                  <div className="w-9 h-9 shrink-0 rounded-xl bg-indigo-600/20 flex items-center justify-center">
-                    <User size={19} className="text-indigo-300" />
-                  </div>
-                )}
-              </div>
-            ))}
-
-            {/* Thinking Indicator */}
-            {loading && (
-              <div className="flex gap-3 items-center">
+        {/* Messages */}
+        <div className="h-[380px] overflow-y-auto p-5 space-y-5">
+          {messages.map((message) => (
+            <div
+              key={message.id}
+              className={`flex gap-3 ${
+                message.role === 'user'
+                  ? 'justify-end'
+                  : 'justify-start'
+              }`}
+            >
+              {message.role === 'assistant' && (
                 <div className="w-9 h-9 shrink-0 rounded-xl bg-purple-600/20 flex items-center justify-center">
                   <Bot size={19} className="text-purple-300" />
                 </div>
+              )}
 
-                <div className="rounded-2xl px-4 py-3 bg-[#241b35] text-sm text-gray-400">
-                  AI is thinking...
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Message Input */}
-          <div className="p-4 border-t border-purple-900/30">
-            <form
-              onSubmit={(event) => {
-                event.preventDefault()
-                sendMessage()
-              }}
-              className="flex items-center gap-3 bg-[#0f0a1b] border border-purple-900/40 rounded-xl p-2"
-            >
-              <input
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                placeholder="Ask your AI assistant anything..."
-                disabled={loading}
-                className="flex-1 min-w-0 bg-transparent outline-none px-3 py-2 text-sm text-white placeholder:text-gray-500 disabled:opacity-50"
-              />
-
-              <button
-                type="submit"
-                disabled={!input.trim() || loading}
-                className="w-11 h-11 shrink-0 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition"
+              <div
+                className={`max-w-[80%] rounded-2xl px-4 py-3 text-sm leading-6 whitespace-pre-wrap break-words ${
+                  message.role === 'user'
+                    ? 'bg-purple-600 text-white'
+                    : 'bg-[#241b35] text-gray-200'
+                }`}
               >
-                <Send size={19} />
-              </button>
-            </form>
+                {message.content}
+              </div>
 
-            <p className="text-xs text-gray-500 text-center mt-3">
-              Powered by Google Gemini · CollabAI Assistant
-            </p>
-          </div>
+              {message.role === 'user' && (
+                <div className="w-9 h-9 shrink-0 rounded-xl bg-indigo-600/20 flex items-center justify-center">
+                  <User size={19} className="text-indigo-300" />
+                </div>
+              )}
+            </div>
+          ))}
+
+          {/* Thinking Indicator */}
+          {loading && (
+            <div className="flex gap-3 items-center">
+              <div className="w-9 h-9 shrink-0 rounded-xl bg-purple-600/20 flex items-center justify-center">
+                <Bot size={19} className="text-purple-300" />
+              </div>
+
+              <div className="rounded-2xl px-4 py-3 bg-[#241b35] text-sm text-gray-400">
+                AI is thinking...
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* 3D AI Mascot */}
-        <div className="rounded-2xl bg-[#171126] border border-purple-900/30 p-4 lg:sticky lg:top-6">
-          <div className="text-center mb-2">
-            <h3 className="font-semibold text-purple-200">
-              Meet Your AI Companion
-            </h3>
-            <p className="text-xs text-gray-400 mt-1">
-              Your intelligent workspace buddy
-            </p>
-          </div>
+        {/* Message Input */}
+        <div className="p-4 border-t border-purple-900/30">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              sendMessage()
+            }}
+            className="flex items-center gap-3 bg-[#0f0a1b] border border-purple-900/40 rounded-xl p-2"
+          >
+            <input
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Ask your AI assistant anything..."
+              disabled={loading}
+              className="flex-1 min-w-0 bg-transparent outline-none px-3 py-2 text-sm text-white placeholder:text-gray-500 disabled:opacity-50"
+            />
 
-          <AIMascot state={mascotState} />
+            <button
+              type="submit"
+              disabled={!input.trim() || loading}
+              className="w-11 h-11 shrink-0 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center transition"
+            >
+              <Send size={19} />
+            </button>
+          </form>
 
-          <div className="flex justify-center mt-2">
-            <span className="text-xs px-3 py-1 rounded-full bg-purple-600/20 text-purple-300">
-              {mascotState === 'thinking'
-                ? 'Processing your request'
-                : mascotState === 'speaking'
-                  ? 'Gemini has responded'
-                  : 'Ready to help'}
-            </span>
-          </div>
+          <p className="text-xs text-gray-500 text-center mt-3">
+            Powered by Google Gemini · CollabAI Assistant
+          </p>
         </div>
-
       </div>
     </div>
   )
