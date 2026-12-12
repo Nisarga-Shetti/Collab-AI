@@ -477,7 +477,7 @@ function Overview({
         </div>
       </div>
 
-      {/* Task Completion Progress */}
+            {/* Task Completion Progress */}
       <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
         <div className="flex justify-between items-center mb-4">
           <h3 className="text-lg font-semibold">
@@ -860,7 +860,7 @@ function App() {
     }
   }
 
-  function renderPage() {
+    function renderPage() {
     switch (activeMenu) {
       case 'Messages':
         return <Messages />
@@ -1144,25 +1144,6 @@ function App() {
             </Suspense>
           </section>
         </main>
-
-{/* Animated CollabAI Mechanical Robot */}
-<button
-  type="button"
-  onClick={() => {
-    setActiveMenu('AI Assistant')
-    setSidebarOpen(false)
-  }}
-  aria-label="Open AI Assistant"
-  title="Ask AI"
-  className="robot-float fixed bottom-2 left-3 z-[60] w-[165px] h-[195px] p-0 border-0 bg-transparent cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 rounded-2xl"
->
-  <img
-    src="/ai-robot-reference.png"
-    alt="CollabAI Mechanical Robot"
-    draggable={false}
-    className="w-full h-full object-contain pointer-events-none"
-  />
-</button>
 
       </div>
     </VideoCallProvider>
