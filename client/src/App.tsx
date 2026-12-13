@@ -350,30 +350,55 @@ function Overview({
     return (
       <div
         key={item.title}
-        className="group p-5 rounded-2xl bg-[#111827] border border-white/[0.07] hover:border-violet-500/30 transition-all duration-300"
+        className="group relative overflow-hidden rounded-2xl
+        bg-gradient-to-br from-[#191d2b] to-[#111521]
+        border border-white/[0.07]
+        p-5 transition-all duration-300
+        hover:-translate-y-1 hover:border-violet-500/40
+        hover:shadow-xl hover:shadow-violet-950/20"
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm text-gray-400">
-            {item.title}
-          </span>
+        {/* Decorative background */}
+        <div className="absolute -right-8 -top-8 w-28 h-28
+          rounded-full bg-violet-500/[0.06] blur-2xl
+          group-hover:bg-violet-500/[0.12] transition" />
 
-          <div className={`w-10 h-10 rounded-xl ${item.background} flex items-center justify-center`}>
-            <Icon size={19} className={item.accent} />
+        <div className="relative flex items-center justify-between">
+          <div>
+            <p className="text-sm font-medium text-gray-400">
+              {item.title}
+            </p>
+
+            <h3 className="text-3xl font-bold text-white mt-5 tracking-tight">
+              {loading ? '...' : item.value}
+            </h3>
+
+            <p className="text-xs text-gray-500 mt-2">
+              Workspace statistics
+            </p>
+          </div>
+
+          <div className={`w-12 h-12 rounded-xl ${item.background}
+            flex items-center justify-center
+            ring-1 ring-white/[0.05]
+            group-hover:scale-110 transition-transform duration-300`}>
+            <Icon size={22} className={item.accent} />
           </div>
         </div>
 
-        <h3 className="text-3xl font-bold mt-4 text-white">
-          {loading ? '...' : item.value}
-        </h3>
+        <div className="absolute bottom-0 left-0 h-[2px] w-0
+          bg-gradient-to-r from-violet-500 to-purple-400
+          group-hover:w-full transition-all duration-500" />
       </div>
     )
   }
 
   return (
-    <div className="space-y-7">
+    <div className="space-y-8">
 
       {/* Welcome */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-5 p-6 sm:p-8 rounded-3xl bg-gradient-to-br from-[#17152b] via-[#111827] to-[#101522] border border-violet-400/15 shadow-[0_20px_60px_rgba(0,0,0,0.22)]">
+        <div className="absolute -top-24 -right-16 w-72 h-72 rounded-full bg-violet-600/10 blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-28 right-1/3 w-64 h-64 rounded-full bg-indigo-500/[0.07] blur-3xl pointer-events-none" />
         <div>
           <div className="flex items-center gap-2 mb-2">
             <Sparkles size={17} className="text-violet-400" />
@@ -391,7 +416,7 @@ function Overview({
           </p>
         </div>
 
-        <div className="text-xs text-gray-500 bg-[#111827] border border-white/[0.07] rounded-xl px-4 py-3">
+        <div className="relative text-xs text-gray-400 bg-black/20 border border-white/[0.08] rounded-2xl px-5 py-4 min-w-40">
           <span className="text-gray-400">Workspace status</span>
           <div className="flex items-center gap-2 mt-1">
             <span className="w-2 h-2 rounded-full bg-emerald-400" />
@@ -410,7 +435,7 @@ function Overview({
       <div>
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className="text-lg font-semibold">Project Overview</h3>
+            <h3 className="text-lg font-semibold tracking-tight">Project Overview</h3>
             <p className="text-xs text-gray-500 mt-1">
               Track your team's project performance
             </p>
@@ -430,7 +455,7 @@ function Overview({
       </div>
 
       {/* Project Progress */}
-      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
         <div className="mb-6">
           <h3 className="text-lg font-semibold">Project Progress</h3>
           <p className="text-xs text-gray-500 mt-1">
@@ -491,7 +516,7 @@ function Overview({
       <div>
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className="text-lg font-semibold">Task Overview</h3>
+            <h3 className="text-lg font-semibold tracking-tight">Task Overview</h3>
             <p className="text-xs text-gray-500 mt-1">
               Monitor task progress and deadlines
             </p>
@@ -511,7 +536,7 @@ function Overview({
       </div>
 
       {/* Task Completion Progress */}
-      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
         <div className="flex justify-between items-center mb-4">
           <div>
             <h3 className="text-lg font-semibold">Task Completion</h3>
@@ -540,7 +565,7 @@ function Overview({
       </div>
 
       {/* Completion Trends */}
-      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
         <div className="mb-6">
           <h3 className="text-lg font-semibold">Task Completion Trends</h3>
           <p className="text-xs text-gray-500 mt-1">
@@ -605,7 +630,7 @@ function Overview({
       </div>
 
       {/* Recent Tasks */}
-      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
         <div className="flex justify-between items-center mb-5">
           <div>
             <h3 className="text-lg font-semibold">Recent Tasks</h3>
@@ -674,7 +699,7 @@ function Overview({
       </div>
 
       {/* Quick Access */}
-      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
         <h3 className="text-lg font-semibold mb-1">Quick Access</h3>
         <p className="text-xs text-gray-500 mb-5">
           Jump directly to your workspace tools
@@ -938,7 +963,7 @@ function App() {
 
   return (
     <VideoCallProvider>
-      <div className="min-h-screen bg-[#0b0e17] text-white flex">
+      <div className="min-h-screen bg-[#090c14] text-white flex selection:bg-violet-500/30">
 
         {/* Mobile Sidebar Overlay */}
         {sidebarOpen && (
@@ -951,7 +976,7 @@ function App() {
 
         {/* Sidebar */}
         <aside
-          className={`fixed lg:sticky top-0 inset-y-0 left-0 z-50 w-64 h-screen bg-[#0f111a] border-r border-white/[0.08] px-4 py-6 flex flex-col transition-transform duration-300 ${
+          className={`fixed lg:sticky top-0 inset-y-0 left-0 z-50 w-[270px] h-screen shrink-0 bg-[#0c101a] border-r border-white/[0.07] px-4 py-6 flex flex-col transition-transform duration-300 ${
             sidebarOpen
               ? 'translate-x-0'
               : '-translate-x-full lg:translate-x-0'
@@ -959,9 +984,9 @@ function App() {
         >
 
           {/* Brand Header */}
-          <div className="flex items-center justify-between mb-10 px-2">
+          <div className="flex items-center justify-between mb-9 px-2">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-violet-600 flex items-center justify-center shadow-lg shadow-violet-900/30">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-700 flex items-center justify-center shadow-lg shadow-violet-900/30 ring-1 ring-white/10">
                 <Bot size={23} className="text-white" />
               </div>
 
@@ -986,10 +1011,10 @@ function App() {
           </div>
 
           {/* Navigation Groups */}
-          <nav className="flex-1 space-y-7 overflow-y-auto pr-1">
+          <nav className="flex-1 min-h-0 space-y-7 overflow-y-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             {menuGroups.map(group => (
               <div key={group.title}>
-                <p className="text-[10px] font-bold tracking-[0.16em] text-gray-500 mb-3 px-3">
+                <p className="text-[10px] font-bold tracking-[0.18em] text-slate-500 mb-3 px-3">
                   {group.title}
                 </p>
 
@@ -1007,8 +1032,8 @@ function App() {
                         }}
                         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
                           isActive
-                            ? 'bg-violet-600/15 text-violet-300 border border-violet-500/20'
-                            : 'text-gray-400 border border-transparent hover:bg-white/[0.05] hover:text-white'
+                            ? 'bg-gradient-to-r from-violet-600/20 to-indigo-500/10 text-violet-200 border border-violet-400/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]'
+                            : 'text-slate-400 border border-transparent hover:bg-white/[0.045] hover:text-slate-100'
                         }`}
                       >
                         <Icon
@@ -1063,7 +1088,7 @@ function App() {
         <main className="flex-1 min-w-0">
 
           {/* Header */}
-          <header className="sticky top-0 z-30 min-h-20 px-5 lg:px-8 bg-[#0b0e17]/95 backdrop-blur-xl border-b border-white/[0.07] flex items-center justify-between gap-4">
+          <header className="sticky top-0 z-30 min-h-[84px] px-5 lg:px-9 bg-[#090c14]/90 backdrop-blur-2xl border-b border-white/[0.06] flex items-center justify-between gap-4">
 
             <div className="flex items-center gap-3">
               <button
@@ -1089,7 +1114,7 @@ function App() {
             <div className="flex items-center gap-3">
 
               {/* Search */}
-              <div className="hidden sm:flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[#111827] border border-white/[0.07] focus-within:border-violet-500/40 transition">
+              <div className="hidden sm:flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-[#111827]/80 border border-white/[0.07] focus-within:border-violet-400/40 focus-within:bg-[#151b2a] transition-all">
                 <Search size={17} className="text-gray-500" />
 
                 <input
@@ -1224,14 +1249,14 @@ function App() {
               </div>
 
               {/* Profile Avatar */}
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-purple-800 flex items-center justify-center text-sm font-semibold shadow-lg shadow-violet-900/20">
+              <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-violet-600 to-indigo-700 flex items-center justify-center text-sm font-semibold shadow-lg shadow-violet-900/30 ring-1 ring-white/10">
                 N
               </div>
             </div>
           </header>
 
           {/* Page Content */}
-          <section className="p-5 lg:p-8 max-w-[1600px] mx-auto">
+          <section className="p-5 sm:p-6 lg:p-9 max-w-[1700px] mx-auto">
             <Suspense
               fallback={
                 <div className="flex items-center justify-center min-h-64 text-violet-400">
