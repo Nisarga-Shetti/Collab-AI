@@ -640,26 +640,48 @@ function Overview({
       </div>
 
       {/* Completion Trends */}
-      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
-        <div className="mb-6">
-          <h3 className="text-lg font-semibold">Task Completion Trends</h3>
-          <p className="text-xs text-gray-500 mt-1">
-            Daily completed tasks over the last 30 days
-          </p>
+      <div className="relative overflow-hidden p-6 sm:p-7 rounded-2xl
+        bg-gradient-to-br from-[#191d2b] to-[#111521]
+        border border-white/[0.07]">
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-7">
+          <div>
+            <h3 className="text-lg font-semibold text-white">
+              Task Completion Trends
+            </h3>
+            <p className="text-sm text-gray-500 mt-1">
+              Daily completed tasks over the last 30 days
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg
+            bg-violet-500/[0.08] border border-violet-500/20">
+            <span className="w-2 h-2 rounded-full bg-violet-400" />
+            <span className="text-xs font-medium text-violet-300">
+              Completed Tasks
+            </span>
+          </div>
         </div>
 
         {trendsLoading ? (
-          <p className="text-gray-400 text-sm">Loading analytics...</p>
+          <div className="h-72 flex items-center justify-center">
+            <p className="text-gray-400 text-sm">Loading analytics...</p>
+          </div>
         ) : chartData.length === 0 ? (
-          <p className="text-gray-400 py-10 text-center text-sm">
-            No completed task trends available yet.
-          </p>
+          <div className="h-72 flex items-center justify-center">
+            <p className="text-gray-400 text-sm">
+              No completed task trends available yet.
+            </p>
+          </div>
         ) : (
           <div className="w-full h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData}>
+              <LineChart
+                data={chartData}
+                margin={{ top: 10, right: 12, left: -15, bottom: 0 }}
+              >
                 <CartesianGrid
-                  strokeDasharray="3 3"
+                  strokeDasharray="3 5"
                   stroke="#ffffff10"
                   vertical={false}
                 />
@@ -667,25 +689,41 @@ function Overview({
                 <XAxis
                   dataKey="date"
                   stroke="#6b7280"
-                  tick={{ fill: '#9ca3af', fontSize: 12 }}
+                  tick={{ fill: '#9ca3af', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
+                  tickMargin={12}
                 />
 
                 <YAxis
                   allowDecimals={false}
                   stroke="#6b7280"
-                  tick={{ fill: '#9ca3af', fontSize: 12 }}
+                  tick={{ fill: '#9ca3af', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
+                  tickMargin={10}
                 />
 
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#111827',
-                    border: '1px solid #6d28d9',
+                    backgroundColor: '#151a29',
+                    border: '1px solid rgba(167,139,250,0.3)',
                     borderRadius: '12px',
-                    color: '#ffffff'
+                    color: '#ffffff',
+                    padding: '12px 14px',
+                    boxShadow: '0 10px 30px rgba(0,0,0,0.25)'
+                  }}
+                  labelStyle={{
+                    color: '#c4b5fd',
+                    marginBottom: '5px'
+                  }}
+                  itemStyle={{
+                    color: '#e5e7eb',
+                    fontSize: '12px'
+                  }}
+                  cursor={{
+                    stroke: '#a78bfa',
+                    strokeDasharray: '4 4'
                   }}
                 />
 
@@ -695,13 +733,29 @@ function Overview({
                   name="Completed Tasks"
                   stroke="#a78bfa"
                   strokeWidth={3}
-                  dot={{ fill: '#a78bfa', r: 4 }}
-                  activeDot={{ r: 7 }}
+                  dot={{
+                    fill: '#a78bfa',
+                    stroke: '#191d2b',
+                    strokeWidth: 2,
+                    r: 4
+                  }}
+                  activeDot={{
+                    fill: '#c4b5fd',
+                    stroke: '#ffffff',
+                    strokeWidth: 2,
+                    r: 7
+                  }}
                 />
               </LineChart>
             </ResponsiveContainer>
           </div>
         )}
+
+        <div className="mt-5 pt-4 border-t border-white/[0.07]">
+          <p className="text-xs text-gray-500">
+            Daily task completion activity
+          </p>
+        </div>
       </div>
 
       {/* Recent Tasks */}
