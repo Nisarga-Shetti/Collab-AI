@@ -453,63 +453,102 @@ function Overview({
           {projectStats.map(item => statCard(item))}
         </div>
       </div>
-
+      
       {/* Project Progress */}
-      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
-        <div className="mb-6">
-          <h3 className="text-lg font-semibold">Project Progress</h3>
-          <p className="text-xs text-gray-500 mt-1">
-            Current distribution of your projects
-          </p>
+      <div className="relative overflow-hidden p-6 sm:p-7 rounded-2xl
+        bg-gradient-to-br from-[#191d2b] to-[#111521]
+        border border-white/[0.07]">
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-7">
+          <div>
+            <h3 className="text-lg font-semibold text-white">
+              Project Progress
+            </h3>
+            <p className="text-sm text-gray-500 mt-1">
+              Current distribution of your projects
+            </p>
+          </div>
+
+          <div className="px-3 py-1.5 rounded-lg bg-violet-500/10 border border-violet-500/20">
+            <span className="text-xs font-medium text-violet-300">
+              {loading ? 'Loading...' : `${totalProjects} Total Projects`}
+            </span>
+          </div>
         </div>
 
         {loading ? (
           <p className="text-gray-400 text-sm">Loading project progress...</p>
         ) : totalProjects === 0 ? (
-          <p className="text-gray-400 text-sm">No projects available yet.</p>
+          <p className="text-gray-400 text-sm">
+            No projects available yet.
+          </p>
         ) : (
-          <div className="space-y-5">
+          <div className="space-y-7">
             {[
               {
                 title: 'Planning',
                 count: planningProjects,
-                color: 'bg-amber-400'
+                color: 'bg-amber-400',
+                textColor: 'text-amber-400',
+                dot: 'bg-amber-400'
               },
               {
                 title: 'In Progress',
                 count: inProgressProjects,
-                color: 'bg-blue-500'
+                color: 'bg-blue-500',
+                textColor: 'text-blue-400',
+                dot: 'bg-blue-400'
               },
               {
                 title: 'Completed',
                 count: completedProjects,
-                color: 'bg-emerald-500'
+                color: 'bg-emerald-500',
+                textColor: 'text-emerald-400',
+                dot: 'bg-emerald-400'
               }
-            ].map(item => (
-              <div key={item.title}>
-                <div className="flex justify-between mb-2 text-sm">
-                  <span className="text-gray-300">{item.title}</span>
-                  <span className="text-gray-400">
-                    {item.count} ({getProjectPercentage(item.count)}%)
-                  </span>
-                </div>
+            ].map(item => {
+              const percentage = getProjectPercentage(item.count)
 
-                <div className="w-full h-2.5 rounded-full bg-white/[0.06] overflow-hidden">
-                  <div
-                    className={`h-full ${item.color} rounded-full transition-all duration-500`}
-                    style={{
-                      width: `${getProjectPercentage(item.count)}%`
-                    }}
-                  />
+              return (
+                <div key={item.title}>
+                  <div className="flex items-center justify-between mb-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-2.5 h-2.5 rounded-full ${item.dot}`} />
+                      <span className="text-sm font-medium text-gray-200">
+                        {item.title}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm text-gray-400">
+                        {item.count} projects
+                      </span>
+                      <span className={`text-sm font-semibold ${item.textColor}`}>
+                        {percentage}%
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="w-full h-3 rounded-full bg-white/[0.06] overflow-hidden">
+                    <div
+                      className={`h-full ${item.color} rounded-full transition-all duration-700`}
+                      style={{ width: `${percentage}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
 
-        <p className="text-xs text-gray-500 mt-6 pt-4 border-t border-white/[0.06]">
-          Total projects: {loading ? '...' : totalProjects}
-        </p>
+        <div className="mt-7 pt-5 border-t border-white/[0.07] flex items-center justify-between">
+          <span className="text-xs text-gray-500">
+            Project distribution
+          </span>
+          <span className="text-xs font-medium text-gray-300">
+            {loading ? '...' : `${totalProjects} projects tracked`}
+          </span>
+        </div>
       </div>
 
       {/* Task Overview */}
