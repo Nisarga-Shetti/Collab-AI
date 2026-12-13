@@ -19,8 +19,10 @@ import {
   Clock,
   Circle,
   ListTodo,
-  ArrowRight
+  ArrowRight,
+  Sparkles,
 } from 'lucide-react'
+
 import {
   ResponsiveContainer,
   LineChart,
@@ -41,17 +43,32 @@ const Tasks = lazy(() => import('./pages/Tasks'))
 const Activity = lazy(() => import('./pages/Activity'))
 const TeamMembers = lazy(() => import('./pages/TeamMembers'))
 
-const menuItems = [
-  { name: 'Overview', icon: LayoutDashboard },
-  { name: 'Messages', icon: MessageSquare },
-  { name: 'Projects', icon: FolderKanban },
-  { name: 'Meetings', icon: CalendarDays },
-  { name: 'AI Assistant', icon: Bot },
-  { name: 'Settings', icon: Settings },
-  { name: 'Tasks', icon: ClipboardList },
-  { name: 'Activity Feed', icon: ActivityIcon },
-  { name: 'Team Members', icon: Users },
-  { name: 'Team Activity Dashboard', icon: ActivityIcon }
+const menuGroups = [
+  {
+    title: 'WORKSPACE',
+    items: [
+      { name: 'Overview', icon: LayoutDashboard },
+      { name: 'Messages', icon: MessageSquare },
+      { name: 'Projects', icon: FolderKanban },
+      { name: 'Tasks', icon: ClipboardList },
+      { name: 'Meetings', icon: CalendarDays }
+    ]
+  },
+  {
+    title: 'PEOPLE & ACTIVITY',
+    items: [
+      { name: 'Team Members', icon: Users },
+      { name: 'Activity Feed', icon: ActivityIcon },
+      { name: 'Team Activity Dashboard', icon: ActivityIcon }
+    ]
+  },
+  {
+    title: 'AI & PREFERENCES',
+    items: [
+      { name: 'AI Assistant', icon: Bot },
+      { name: 'Settings', icon: Settings }
+    ]
+  }
 ]
 
 type Project = {
@@ -98,12 +115,10 @@ function Overview({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  // Analytics state
   const [completionTrends, setCompletionTrends] =
     useState<CompletionTrend[]>([])
   const [trendsLoading, setTrendsLoading] = useState(true)
 
-  // Load dashboard projects and tasks
   useEffect(() => {
     let isMounted = true
 
@@ -166,7 +181,6 @@ function Overview({
     }
   }, [getToken])
 
-  // Load task completion analytics
   useEffect(() => {
     let isMounted = true
 
@@ -208,7 +222,6 @@ function Overview({
     }
   }, [getToken])
 
-  // Task Statistics
   const pendingCount = tasks.filter(
     task => task.status !== 'Completed'
   ).length
@@ -231,12 +244,10 @@ function Overview({
     task => task.status === 'Completed'
   ).length
 
-  // Task Completion Percentage
   const completionPercentage = tasks.length > 0
     ? Math.round((completedCount / tasks.length) * 100)
     : 0
 
-  // Project Statistics
   const planningProjects = projects.filter(
     project => project.status?.toLowerCase() === 'planning'
   ).length
@@ -260,52 +271,66 @@ function Overview({
     {
       title: 'Total Projects',
       value: projects.length,
-      icon: FolderKanban
+      icon: FolderKanban,
+      accent: 'text-violet-400',
+      background: 'bg-violet-500/10'
     },
     {
       title: 'Completed Projects',
       value: completedProjects,
-      icon: CheckCircle2
+      icon: CheckCircle2,
+      accent: 'text-emerald-400',
+      background: 'bg-emerald-500/10'
     },
     {
       title: 'In Progress Projects',
       value: inProgressProjects,
-      icon: Clock
+      icon: Clock,
+      accent: 'text-blue-400',
+      background: 'bg-blue-500/10'
     },
     {
       title: 'Planning Projects',
       value: planningProjects,
-      icon: Users
+      icon: Users,
+      accent: 'text-amber-400',
+      background: 'bg-amber-500/10'
     }
   ]
 
-  // Task Statistics Cards
   const taskStats = [
     {
       title: 'Total Tasks',
       value: tasks.length,
-      icon: ListTodo
+      icon: ListTodo,
+      accent: 'text-violet-400',
+      background: 'bg-violet-500/10'
     },
     {
       title: 'Completed Tasks',
       value: completedCount,
-      icon: CheckCircle2
+      icon: CheckCircle2,
+      accent: 'text-emerald-400',
+      background: 'bg-emerald-500/10'
     },
     {
       title: 'Pending Tasks',
       value: pendingCount,
-      icon: Clock
+      icon: Clock,
+      accent: 'text-blue-400',
+      background: 'bg-blue-500/10'
     },
     {
       title: 'Overdue Tasks',
       value: overdueCount,
-      icon: Circle
+      icon: Circle,
+      accent: 'text-red-400',
+      background: 'bg-red-500/10'
     }
   ]
 
   const recentTasks = tasks.slice(0, 5)
 
-  // Prepare chart data
   const chartData = completionTrends.map(item => {
     const date = String(item.completion_date).slice(0, 10)
     const [year, month, day] = date.split('-').map(Number)
@@ -319,21 +344,62 @@ function Overview({
     }
   })
 
+  const statCard = (item: typeof projectStats[number]) => {
+    const Icon = item.icon
+
+    return (
+      <div
+        key={item.title}
+        className="group p-5 rounded-2xl bg-[#111827] border border-white/[0.07] hover:border-violet-500/30 transition-all duration-300"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm text-gray-400">
+            {item.title}
+          </span>
+
+          <div className={`w-10 h-10 rounded-xl ${item.background} flex items-center justify-center`}>
+            <Icon size={19} className={item.accent} />
+          </div>
+        </div>
+
+        <h3 className="text-3xl font-bold mt-4 text-white">
+          {loading ? '...' : item.value}
+        </h3>
+      </div>
+    )
+  }
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
 
-      {/* Welcome Section */}
-      <div>
-        <h2 className="text-2xl font-bold">
-          Welcome to CollabAI 👋
-        </h2>
+      {/* Welcome */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles size={17} className="text-violet-400" />
+            <span className="text-xs font-semibold uppercase tracking-widest text-violet-400">
+              Workspace Overview
+            </span>
+          </div>
 
-        <p className="text-gray-400 mt-2">
-          Your team's workspace for smarter collaboration.
-        </p>
+          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
+            Welcome to CollabAI
+          </h2>
+
+          <p className="text-gray-400 mt-2 text-sm">
+            Your team's workspace for smarter collaboration.
+          </p>
+        </div>
+
+        <div className="text-xs text-gray-500 bg-[#111827] border border-white/[0.07] rounded-xl px-4 py-3">
+          <span className="text-gray-400">Workspace status</span>
+          <div className="flex items-center gap-2 mt-1">
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="text-emerald-400 font-medium">Active</span>
+          </div>
+        </div>
       </div>
 
-      {/* Error Message */}
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm">
           {error}
@@ -342,58 +408,47 @@ function Overview({
 
       {/* Project Overview */}
       <div>
-        <h3 className="text-lg font-semibold mb-4">
-          Project Overview
-        </h3>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-lg font-semibold">Project Overview</h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Track your team's project performance
+            </p>
+          </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-          {projectStats.map(item => {
-            const Icon = item.icon
+          <button
+            onClick={() => onNavigate('Projects')}
+            className="text-sm text-violet-400 hover:text-violet-300 flex items-center gap-1"
+          >
+            View projects <ArrowRight size={15} />
+          </button>
+        </div>
 
-            return (
-              <div
-                key={item.title}
-                className="p-5 rounded-2xl bg-[#171225] border border-white/10"
-              >
-                <div className="flex justify-between text-gray-400 gap-2">
-                  <span>{item.title}</span>
-
-                  <Icon
-                    size={20}
-                    className="text-violet-400"
-                  />
-                </div>
-
-                <h3 className="text-3xl font-bold mt-4">
-                  {loading ? '...' : item.value}
-                </h3>
-              </div>
-            )
-          })}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {projectStats.map(item => statCard(item))}
         </div>
       </div>
 
-      {/* Project Progress Overview */}
-      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-        <h3 className="text-lg font-semibold mb-5">
-          Project Progress Overview
-        </h3>
+      {/* Project Progress */}
+      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+        <div className="mb-6">
+          <h3 className="text-lg font-semibold">Project Progress</h3>
+          <p className="text-xs text-gray-500 mt-1">
+            Current distribution of your projects
+          </p>
+        </div>
 
         {loading ? (
-          <p className="text-gray-400">
-            Loading project progress...
-          </p>
+          <p className="text-gray-400 text-sm">Loading project progress...</p>
         ) : totalProjects === 0 ? (
-          <p className="text-gray-400">
-            No projects available yet.
-          </p>
+          <p className="text-gray-400 text-sm">No projects available yet.</p>
         ) : (
           <div className="space-y-5">
             {[
               {
                 title: 'Planning',
                 count: planningProjects,
-                color: 'bg-yellow-400'
+                color: 'bg-amber-400'
               },
               {
                 title: 'In Progress',
@@ -403,21 +458,18 @@ function Overview({
               {
                 title: 'Completed',
                 count: completedProjects,
-                color: 'bg-green-500'
+                color: 'bg-emerald-500'
               }
             ].map(item => (
               <div key={item.title}>
                 <div className="flex justify-between mb-2 text-sm">
-                  <span className="text-gray-300">
-                    {item.title}
-                  </span>
-
+                  <span className="text-gray-300">{item.title}</span>
                   <span className="text-gray-400">
                     {item.count} ({getProjectPercentage(item.count)}%)
                   </span>
                 </div>
 
-                <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+                <div className="w-full h-2.5 rounded-full bg-white/[0.06] overflow-hidden">
                   <div
                     className={`h-full ${item.color} rounded-full transition-all duration-500`}
                     style={{
@@ -430,99 +482,76 @@ function Overview({
           </div>
         )}
 
-        <p className="text-sm text-gray-400 mt-5">
-          Total: {loading ? '...' : totalProjects} projects
+        <p className="text-xs text-gray-500 mt-6 pt-4 border-t border-white/[0.06]">
+          Total projects: {loading ? '...' : totalProjects}
         </p>
       </div>
 
       {/* Task Overview */}
       <div>
-        <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-semibold">
-            Task Overview
-          </h3>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h3 className="text-lg font-semibold">Task Overview</h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Monitor task progress and deadlines
+            </p>
+          </div>
 
           <button
             onClick={() => onNavigate('Tasks')}
-            className="text-violet-400 text-sm hover:text-violet-300"
+            className="text-sm text-violet-400 hover:text-violet-300 flex items-center gap-1"
           >
-            View All Tasks →
+            View tasks <ArrowRight size={15} />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
-          {taskStats.map(item => {
-            const Icon = item.icon
-
-            return (
-              <div
-                key={item.title}
-                className="p-5 rounded-2xl bg-[#171225] border border-white/10"
-              >
-                <div className="flex justify-between text-gray-400 gap-2">
-                  <span>{item.title}</span>
-
-                  <Icon
-                    size={20}
-                    className="text-violet-400"
-                  />
-                </div>
-
-                <h3 className="text-3xl font-bold mt-4">
-                  {loading ? '...' : item.value}
-                </h3>
-              </div>
-            )
-          })}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {taskStats.map(item => statCard(item))}
         </div>
       </div>
 
-            {/* Task Completion Progress */}
-      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
+      {/* Task Completion Progress */}
+      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
         <div className="flex justify-between items-center mb-4">
-          <h3 className="text-lg font-semibold">
-            Task Completion Progress
-          </h3>
+          <div>
+            <h3 className="text-lg font-semibold">Task Completion</h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Overall team task completion rate
+            </p>
+          </div>
 
-          <span className="text-violet-400 font-semibold">
+          <span className="text-xl font-bold text-violet-400">
             {loading ? '...' : `${completionPercentage}%`}
           </span>
         </div>
 
-        <div className="w-full h-3 rounded-full bg-white/10 overflow-hidden">
+        <div className="w-full h-2.5 rounded-full bg-white/[0.06] overflow-hidden">
           <div
-            className="h-full bg-violet-600 rounded-full transition-all duration-500"
-            style={{
-              width: `${completionPercentage}%`
-            }}
+            className="h-full bg-gradient-to-r from-violet-600 to-purple-400 rounded-full transition-all duration-500"
+            style={{ width: `${completionPercentage}%` }}
           />
         </div>
 
-        <p className="text-sm text-gray-400 mt-3">
+        <p className="text-xs text-gray-500 mt-3">
           {loading
             ? 'Loading progress...'
             : `${completedCount} of ${tasks.length} tasks completed`}
         </p>
       </div>
 
-      {/* Task Completion Trends */}
-      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-        <div className="mb-5">
-          <h3 className="text-lg font-semibold">
-            Task Completion Trends
-          </h3>
-
-          <p className="text-sm text-gray-400 mt-1">
+      {/* Completion Trends */}
+      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+        <div className="mb-6">
+          <h3 className="text-lg font-semibold">Task Completion Trends</h3>
+          <p className="text-xs text-gray-500 mt-1">
             Daily completed tasks over the last 30 days
           </p>
         </div>
 
         {trendsLoading ? (
-          <p className="text-gray-400">
-            Loading analytics...
-          </p>
+          <p className="text-gray-400 text-sm">Loading analytics...</p>
         ) : chartData.length === 0 ? (
-          <p className="text-gray-400 py-10 text-center">
+          <p className="text-gray-400 py-10 text-center text-sm">
             No completed task trends available yet.
           </p>
         ) : (
@@ -531,25 +560,30 @@ function Overview({
               <LineChart data={chartData}>
                 <CartesianGrid
                   strokeDasharray="3 3"
-                  stroke="#ffffff15"
+                  stroke="#ffffff10"
+                  vertical={false}
                 />
 
                 <XAxis
                   dataKey="date"
-                  stroke="#9ca3af"
+                  stroke="#6b7280"
                   tick={{ fill: '#9ca3af', fontSize: 12 }}
+                  axisLine={false}
+                  tickLine={false}
                 />
 
                 <YAxis
                   allowDecimals={false}
-                  stroke="#9ca3af"
+                  stroke="#6b7280"
                   tick={{ fill: '#9ca3af', fontSize: 12 }}
+                  axisLine={false}
+                  tickLine={false}
                 />
 
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: '#171225',
-                    border: '1px solid #7c3aed',
+                    backgroundColor: '#111827',
+                    border: '1px solid #6d28d9',
                     borderRadius: '12px',
                     color: '#ffffff'
                   }}
@@ -571,26 +605,27 @@ function Overview({
       </div>
 
       {/* Recent Tasks */}
-      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
+      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
         <div className="flex justify-between items-center mb-5">
-          <h3 className="text-lg font-semibold">
-            Recent Tasks
-          </h3>
+          <div>
+            <h3 className="text-lg font-semibold">Recent Tasks</h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Latest tasks in your workspace
+            </p>
+          </div>
 
           <button
             onClick={() => onNavigate('Tasks')}
-            className="text-violet-400 text-sm hover:text-violet-300"
+            className="text-sm text-violet-400 hover:text-violet-300"
           >
-            View All →
+            View all →
           </button>
         </div>
 
         {loading ? (
-          <p className="text-gray-400">
-            Loading tasks...
-          </p>
+          <p className="text-gray-400 text-sm">Loading tasks...</p>
         ) : recentTasks.length === 0 ? (
-          <p className="text-gray-400">
+          <p className="text-gray-400 text-sm">
             No tasks available. Create your first task.
           </p>
         ) : (
@@ -598,26 +633,23 @@ function Overview({
             {recentTasks.map(task => (
               <div
                 key={task.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white/5 border border-white/10"
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white/[0.025] border border-white/[0.06] hover:border-violet-500/20 transition"
               >
-                <div>
-                  <h4 className="font-medium">
-                    {task.title}
-                  </h4>
-
-                  <p className="text-sm text-gray-400 mt-1">
+                <div className="min-w-0">
+                  <h4 className="font-medium text-sm">{task.title}</h4>
+                  <p className="text-xs text-gray-500 mt-1">
                     {task.project_name || 'Project'}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span
                     className={`text-xs px-3 py-1 rounded-full ${
                       task.priority === 'High'
                         ? 'bg-red-500/10 text-red-400'
                         : task.priority === 'Medium'
-                        ? 'bg-yellow-500/10 text-yellow-400'
-                        : 'bg-green-500/10 text-green-400'
+                        ? 'bg-amber-500/10 text-amber-400'
+                        : 'bg-emerald-500/10 text-emerald-400'
                     }`}
                   >
                     {task.priority}
@@ -626,10 +658,10 @@ function Overview({
                   <span
                     className={`text-xs px-3 py-1 rounded-full ${
                       task.status === 'Completed'
-                        ? 'bg-green-500/10 text-green-400'
+                        ? 'bg-emerald-500/10 text-emerald-400'
                         : task.status === 'In Progress'
                         ? 'bg-blue-500/10 text-blue-400'
-                        : 'bg-white/10 text-gray-300'
+                        : 'bg-white/[0.06] text-gray-300'
                     }`}
                   >
                     {task.status}
@@ -642,29 +674,37 @@ function Overview({
       </div>
 
       {/* Quick Access */}
-      <div className="p-6 rounded-2xl bg-[#171225] border border-white/10">
-        <h3 className="text-lg font-semibold mb-4">
-          Quick Access
-        </h3>
+      <div className="p-6 rounded-2xl bg-[#111827] border border-white/[0.07]">
+        <h3 className="text-lg font-semibold mb-1">Quick Access</h3>
+        <p className="text-xs text-gray-500 mb-5">
+          Jump directly to your workspace tools
+        </p>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {[
-            'Projects',
-            'Messages',
-            'Meetings',
-            'AI Assistant',
-            'Tasks'
-          ].map(page => (
-            <button
-              key={page}
-              onClick={() => onNavigate(page)}
-              className="p-4 text-left rounded-xl bg-white/5 hover:bg-violet-600/20 border border-white/10 flex justify-between items-center"
-            >
-              {page}
+            { name: 'Projects', icon: FolderKanban },
+            { name: 'Messages', icon: MessageSquare },
+            { name: 'Meetings', icon: CalendarDays },
+            { name: 'AI Assistant', icon: Bot },
+            { name: 'Tasks', icon: ClipboardList }
+          ].map(item => {
+            const Icon = item.icon
 
-              <ArrowRight size={18} />
-            </button>
-          ))}
+            return (
+              <button
+                key={item.name}
+                onClick={() => onNavigate(item.name)}
+                className="p-4 text-left rounded-xl bg-white/[0.025] hover:bg-violet-600/10 border border-white/[0.07] hover:border-violet-500/30 flex justify-between items-center transition-all"
+              >
+                <span className="flex items-center gap-3 text-sm text-gray-300">
+                  <Icon size={18} className="text-violet-400" />
+                  {item.name}
+                </span>
+
+                <ArrowRight size={16} className="text-gray-500" />
+              </button>
+            )
+          })}
         </div>
       </div>
     </div>
@@ -673,6 +713,7 @@ function Overview({
 
 function App() {
   const { getToken, isLoaded, isSignedIn, userId } = useAuth()
+
   const invitationCheckRef = useRef<string | null>(null)
 
   const [activeMenu, setActiveMenu] = useState('Overview')
@@ -682,9 +723,10 @@ function App() {
   const [notifications, setNotifications] = useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [showNotifications, setShowNotifications] = useState(false)
+
   const knownNotificationIdsRef = useRef<number[] | null>(null)
 
-  // Load Notifications
+  // Load notifications
   async function loadNotifications() {
     try {
       const token = await getToken()
@@ -706,9 +748,10 @@ function App() {
 
       const newNotifications: Notification[] = data.notifications || []
 
-      // First load establishes the baseline without showing old notifications.
       if (knownNotificationIdsRef.current === null) {
-        knownNotificationIdsRef.current = newNotifications.map(item => item.id)
+        knownNotificationIdsRef.current = newNotifications.map(
+          item => item.id
+        )
       } else {
         const knownIds = new Set(knownNotificationIdsRef.current)
 
@@ -720,7 +763,6 @@ function App() {
           item => item.id
         )
 
-        // Check the saved browser notification preference.
         let notificationsEnabled = false
 
         try {
@@ -755,6 +797,8 @@ function App() {
   }
 
   useEffect(() => {
+    if (!isLoaded || !isSignedIn) return
+
     loadNotifications()
 
     const interval = window.setInterval(() => {
@@ -764,9 +808,9 @@ function App() {
     return () => {
       window.clearInterval(interval)
     }
-  }, [getToken])
+  }, [getToken, isLoaded, isSignedIn])
 
-  // Automatically link an accepted team invitation
+  // Automatically link accepted team invitation
   useEffect(() => {
     if (!isLoaded || !isSignedIn || !userId) {
       return
@@ -782,9 +826,7 @@ function App() {
       try {
         const token = await getToken()
 
-        if (!token) {
-          return
-        }
+        if (!token) return
 
         const response = await fetch(
           'http://127.0.0.1:5000/api/team/accept-invitation',
@@ -810,7 +852,7 @@ function App() {
     acceptInvitation()
   }, [isLoaded, isSignedIn, userId, getToken])
 
-  // Mark One Notification as Read
+  // Mark one notification as read
   async function markNotificationAsRead(id: number) {
     try {
       const token = await getToken()
@@ -835,7 +877,7 @@ function App() {
     }
   }
 
-  // Mark All Notifications as Read
+  // Mark all notifications as read
   async function markAllNotificationsAsRead() {
     try {
       const token = await getToken()
@@ -860,7 +902,7 @@ function App() {
     }
   }
 
-    function renderPage() {
+  function renderPage() {
     switch (activeMenu) {
       case 'Messages':
         return <Messages />
@@ -896,78 +938,123 @@ function App() {
 
   return (
     <VideoCallProvider>
-      <div className="min-h-screen bg-[#0b0814] text-white flex">
+      <div className="min-h-screen bg-[#0b0e17] text-white flex">
 
         {/* Mobile Sidebar Overlay */}
         {sidebarOpen && (
           <button
             onClick={() => setSidebarOpen(false)}
-            className="fixed inset-0 bg-black/60 z-40 lg:hidden"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40 lg:hidden"
             aria-label="Close menu"
           />
         )}
 
         {/* Sidebar */}
         <aside
-          className={`fixed lg:static inset-y-0 left-0 z-50 w-64 bg-[#110d1d] border-r border-white/10 p-5 flex flex-col transition-transform ${
+          className={`fixed lg:sticky top-0 inset-y-0 left-0 z-50 w-64 h-screen bg-[#0f111a] border-r border-white/[0.08] px-4 py-6 flex flex-col transition-transform duration-300 ${
             sidebarOpen
               ? 'translate-x-0'
               : '-translate-x-full lg:translate-x-0'
           }`}
         >
-          <div className="flex items-center justify-between mb-10">
-            <h1 className="text-2xl font-bold text-violet-400">
-              CollabAI
-            </h1>
+
+          {/* Brand Header */}
+          <div className="flex items-center justify-between mb-10 px-2">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-violet-600 flex items-center justify-center shadow-lg shadow-violet-900/30">
+                <Bot size={23} className="text-white" />
+              </div>
+
+              <div>
+                <h1 className="text-xl font-bold tracking-tight text-white">
+                  Collab<span className="text-violet-400">AI</span>
+                </h1>
+
+                <p className="text-[10px] text-gray-500 tracking-widest uppercase mt-0.5">
+                  Team Workspace
+                </p>
+              </div>
+            </div>
 
             <button
               onClick={() => setSidebarOpen(false)}
-              className="lg:hidden"
+              className="lg:hidden p-2 rounded-lg text-gray-400 hover:bg-white/10"
+              aria-label="Close sidebar"
             >
-              <X />
+              <X size={20} />
             </button>
           </div>
 
-          <p className="text-xs uppercase text-gray-500 mb-4">
-            Workspace
-          </p>
+          {/* Navigation Groups */}
+          <nav className="flex-1 space-y-7 overflow-y-auto pr-1">
+            {menuGroups.map(group => (
+              <div key={group.title}>
+                <p className="text-[10px] font-bold tracking-[0.16em] text-gray-500 mb-3 px-3">
+                  {group.title}
+                </p>
 
-          {/* Navigation */}
-          <nav className="space-y-2">
-            {menuItems.map(item => {
-              const Icon = item.icon
+                <div className="space-y-1">
+                  {group.items.map(item => {
+                    const Icon = item.icon
+                    const isActive = activeMenu === item.name
 
-              return (
-                <button
-                  key={item.name}
-                  onClick={() => {
-                    setActiveMenu(item.name)
-                    setSidebarOpen(false)
-                  }}
-                  className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition ${
-                    activeMenu === item.name
-                      ? 'bg-violet-600 text-white'
-                      : 'text-gray-400 hover:bg-white/5 hover:text-white'
-                  }`}
-                >
-                  <Icon size={19} />
+                    return (
+                      <button
+                        key={item.name}
+                        onClick={() => {
+                          setActiveMenu(item.name)
+                          setSidebarOpen(false)
+                        }}
+                        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all duration-200 ${
+                          isActive
+                            ? 'bg-violet-600/15 text-violet-300 border border-violet-500/20'
+                            : 'text-gray-400 border border-transparent hover:bg-white/[0.05] hover:text-white'
+                        }`}
+                      >
+                        <Icon
+                          size={18}
+                          className={
+                            isActive
+                              ? 'text-violet-400'
+                              : 'text-gray-500'
+                          }
+                        />
 
-                  {item.name}
-                </button>
-              )
-            })}
+                        <span>{item.name}</span>
+
+                        {isActive && (
+                          <span className="ml-auto w-1.5 h-1.5 rounded-full bg-violet-400" />
+                        )}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
           </nav>
 
           {/* Sidebar Footer */}
-          <div className="mt-auto p-4 rounded-xl bg-violet-600/10 border border-violet-500/20">
-            <Bot className="text-violet-400 mb-2" />
+          <div className="mt-auto pt-5 border-t border-white/10">
+            <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-violet-600/15 flex items-center justify-center">
+                  <Sparkles size={19} className="text-violet-400" />
+                </div>
 
-            <p className="font-medium">
-              CollabAI Workspace
-            </p>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-gray-200">
+                    CollabAI Workspace
+                  </p>
 
-            <p className="text-xs text-gray-400 mt-1">
-              Work better together.
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    Work better together.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[10px] text-gray-600 text-center mt-4 tracking-wider">
+              COLLABAI © 2026
             </p>
           </div>
         </aside>
@@ -976,70 +1063,81 @@ function App() {
         <main className="flex-1 min-w-0">
 
           {/* Header */}
-          <header className="min-h-20 px-5 lg:px-8 border-b border-white/10 flex items-center justify-between gap-4">
+          <header className="sticky top-0 z-30 min-h-20 px-5 lg:px-8 bg-[#0b0e17]/95 backdrop-blur-xl border-b border-white/[0.07] flex items-center justify-between gap-4">
+
             <div className="flex items-center gap-3">
               <button
                 onClick={() => setSidebarOpen(true)}
-                className="lg:hidden"
+                className="lg:hidden p-2 rounded-lg text-gray-300 hover:bg-white/10"
+                aria-label="Open menu"
               >
-                <Menu />
+                <Menu size={21} />
               </button>
 
               <div>
-                <h2 className="text-lg font-semibold">
+                <h2 className="text-lg font-semibold tracking-tight">
                   {activeMenu}
                 </h2>
 
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-gray-500 mt-1">
                   Your collaboration workspace
                 </p>
               </div>
             </div>
 
-            {/* Header Search */}
+            {/* Header Actions */}
             <div className="flex items-center gap-3">
-              <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl bg-[#171225] border border-white/10">
-                <Search
-                  size={17}
-                  className="text-gray-400"
-                />
+
+              {/* Search */}
+              <div className="hidden sm:flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[#111827] border border-white/[0.07] focus-within:border-violet-500/40 transition">
+                <Search size={17} className="text-gray-500" />
 
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   onFocus={() => setActiveMenu('Projects')}
                   placeholder="Search projects..."
-                  className="bg-transparent outline-none text-sm w-40"
+                  className="bg-transparent outline-none text-sm w-36 lg:w-48 text-gray-200 placeholder:text-gray-600"
                 />
+
+                <span className="hidden lg:block text-[10px] text-gray-600 border border-white/10 rounded px-1.5 py-0.5">
+                  Search
+                </span>
               </div>
 
-              {/* Notification Button */}
+              {/* Notifications */}
               <div className="relative">
                 <button
                   onClick={() => setShowNotifications(!showNotifications)}
-                  className="relative p-2 rounded-xl hover:bg-white/10 transition"
+                  className="relative p-2.5 rounded-xl text-gray-300 hover:bg-white/[0.06] transition"
                   aria-label="Notifications"
                 >
-                  <Bell size={20} className="text-gray-300" />
+                  <Bell size={20} />
 
                   {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-red-500 text-white text-xs flex items-center justify-center">
+                    <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-violet-600 text-white text-[10px] font-semibold flex items-center justify-center border-2 border-[#0b0e17]">
                       {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                   )}
                 </button>
 
                 {showNotifications && (
-                  <div className="absolute right-0 top-12 w-80 sm:w-96 bg-[#171225] border border-white/10 rounded-xl shadow-2xl z-50">
+                  <div className="absolute right-0 top-14 w-80 sm:w-96 bg-[#111827] border border-white/10 rounded-2xl shadow-2xl z-50 overflow-hidden">
 
                     {/* Notification Header */}
-                    <div className="p-4 border-b border-white/10">
+                    <div className="p-4 border-b border-white/[0.07]">
                       <div className="flex items-center justify-between">
-                        <h3 className="font-semibold">
-                          Notifications
-                        </h3>
+                        <div>
+                          <h3 className="font-semibold text-sm">
+                            Notifications
+                          </h3>
 
-                        <span className="text-xs text-gray-400">
+                          <p className="text-xs text-gray-500 mt-1">
+                            Stay updated with your workspace
+                          </p>
+                        </div>
+
+                        <span className="text-xs text-violet-400 bg-violet-500/10 px-2.5 py-1 rounded-full">
                           {unreadCount} unread
                         </span>
                       </div>
@@ -1057,37 +1155,37 @@ function App() {
                     {/* Notification List */}
                     <div className="max-h-80 overflow-y-auto">
                       {notifications.length === 0 ? (
-                        <p className="p-6 text-center text-sm text-gray-400">
+                        <p className="p-8 text-center text-sm text-gray-500">
                           No notifications yet.
                         </p>
                       ) : (
                         notifications.map(notification => (
                           <div
                             key={notification.id}
-                            className={`p-4 border-b border-white/5 ${
+                            className={`p-4 border-b border-white/[0.04] transition ${
                               notification.is_read
-                                ? ''
-                                : 'bg-violet-500/10'
+                                ? 'hover:bg-white/[0.02]'
+                                : 'bg-violet-500/[0.06]'
                             }`}
                           >
                             <div className="flex items-start gap-3">
-                              <div className="mt-1">
+                              <div className="w-8 h-8 shrink-0 rounded-lg bg-violet-500/10 flex items-center justify-center">
                                 <Bell
-                                  size={16}
+                                  size={15}
                                   className="text-violet-400"
                                 />
                               </div>
 
                               <div className="flex-1 min-w-0">
-                                <p className="text-sm font-medium">
+                                <p className="text-sm font-medium text-gray-200">
                                   {notification.title}
                                 </p>
 
-                                <p className="text-xs text-gray-400 mt-1">
+                                <p className="text-xs text-gray-400 mt-1 leading-relaxed">
                                   {notification.message}
                                 </p>
 
-                                <p className="text-xs text-gray-500 mt-2">
+                                <p className="text-[10px] text-gray-600 mt-2">
                                   {new Date(notification.created_at).toLocaleString()}
                                 </p>
 
@@ -1104,7 +1202,7 @@ function App() {
                               </div>
 
                               {!notification.is_read && (
-                                <span className="w-2 h-2 rounded-full bg-violet-400 mt-1" />
+                                <span className="w-2 h-2 shrink-0 rounded-full bg-violet-400 mt-1" />
                               )}
                             </div>
                           </div>
@@ -1112,11 +1210,11 @@ function App() {
                       )}
                     </div>
 
-                    {/* Close Button */}
-                    <div className="p-3 border-t border-white/10">
+                    {/* Close */}
+                    <div className="p-3 border-t border-white/[0.07]">
                       <button
                         onClick={() => setShowNotifications(false)}
-                        className="w-full text-sm text-violet-400 hover:text-violet-300"
+                        className="w-full py-2 text-sm text-gray-400 hover:text-white hover:bg-white/[0.04] rounded-lg transition"
                       >
                         Close
                       </button>
@@ -1125,18 +1223,24 @@ function App() {
                 )}
               </div>
 
-              <div className="w-9 h-9 rounded-full bg-violet-600 flex items-center justify-center">
+              {/* Profile Avatar */}
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-violet-600 to-purple-800 flex items-center justify-center text-sm font-semibold shadow-lg shadow-violet-900/20">
                 N
               </div>
             </div>
           </header>
 
           {/* Page Content */}
-          <section className="p-5 lg:p-8">
+          <section className="p-5 lg:p-8 max-w-[1600px] mx-auto">
             <Suspense
               fallback={
                 <div className="flex items-center justify-center min-h-64 text-violet-400">
-                  Loading page...
+                  <div className="flex flex-col items-center gap-3">
+                    <div className="w-8 h-8 border-2 border-violet-500/30 border-t-violet-400 rounded-full animate-spin" />
+                    <span className="text-sm text-gray-400">
+                      Loading page...
+                    </span>
+                  </div>
                 </div>
               }
             >
@@ -1144,7 +1248,6 @@ function App() {
             </Suspense>
           </section>
         </main>
-
       </div>
     </VideoCallProvider>
   )
