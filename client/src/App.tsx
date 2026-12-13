@@ -757,66 +757,135 @@ function Overview({
           </p>
         </div>
       </div>
-
+      
       {/* Recent Tasks */}
-      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
-        <div className="flex justify-between items-center mb-5">
+      <div className="relative overflow-hidden p-6 sm:p-7 rounded-2xl
+        bg-gradient-to-br from-[#191d2b] to-[#111521]
+        border border-white/[0.07]
+        shadow-[0_12px_40px_rgba(0,0,0,0.15)]">
+
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center
+          justify-between gap-3 mb-6">
+
           <div>
-            <h3 className="text-lg font-semibold">Recent Tasks</h3>
-            <p className="text-xs text-gray-500 mt-1">
-              Latest tasks in your workspace
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-violet-500/10
+                flex items-center justify-center">
+                <ListTodo size={17} className="text-violet-400" />
+              </div>
+              <h3 className="text-lg font-semibold text-white">
+                Recent Tasks
+              </h3>
+            </div>
+
+            <p className="text-xs text-gray-500 mt-2">
+              Keep track of the latest workspace activities
             </p>
           </div>
 
           <button
             onClick={() => onNavigate('Tasks')}
-            className="text-sm text-violet-400 hover:text-violet-300"
+            className="group flex items-center gap-2 text-sm
+              font-medium text-violet-400 hover:text-violet-300
+              transition-colors"
           >
-            View all →
+            View all
+            <ArrowRight size={15}
+              className="group-hover:translate-x-1 transition-transform" />
           </button>
         </div>
 
+        {/* Task Content */}
         {loading ? (
-          <p className="text-gray-400 text-sm">Loading tasks...</p>
+          <div className="py-10 flex flex-col items-center justify-center">
+            <div className="w-7 h-7 border-2 border-violet-500/30
+              border-t-violet-400 rounded-full animate-spin" />
+            <p className="text-gray-500 text-sm mt-3">
+              Loading tasks...
+            </p>
+          </div>
         ) : recentTasks.length === 0 ? (
-          <p className="text-gray-400 text-sm">
-            No tasks available. Create your first task.
-          </p>
+          <div className="py-10 text-center rounded-xl
+            bg-white/[0.02] border border-dashed border-white/[0.08]">
+            <div className="w-11 h-11 mx-auto rounded-xl
+              bg-violet-500/10 flex items-center justify-center">
+              <ListTodo size={20} className="text-violet-400" />
+            </div>
+            <p className="text-gray-300 text-sm font-medium mt-3">
+              No tasks available
+            </p>
+            <p className="text-gray-500 text-xs mt-1">
+              Create your first task to get started.
+            </p>
+          </div>
         ) : (
           <div className="space-y-3">
             {recentTasks.map(task => (
               <div
                 key={task.id}
-                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl bg-white/[0.025] border border-white/[0.06] hover:border-violet-500/20 transition"
+                className="group flex flex-col sm:flex-row
+                  sm:items-center justify-between gap-4
+                  p-4 rounded-xl bg-[#ffffff04]
+                  border border-white/[0.06]
+                  hover:bg-violet-500/[0.04]
+                  hover:border-violet-500/25
+                  transition-all duration-200"
               >
-                <div className="min-w-0">
-                  <h4 className="font-medium text-sm">{task.title}</h4>
-                  <p className="text-xs text-gray-500 mt-1">
-                    {task.project_name || 'Project'}
-                  </p>
+                {/* Task Details */}
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className={`mt-0.5 w-8 h-8 shrink-0 rounded-lg
+                    flex items-center justify-center ${
+                      task.status === 'Completed'
+                        ? 'bg-emerald-500/10'
+                        : task.status === 'In Progress'
+                        ? 'bg-blue-500/10'
+                        : 'bg-white/[0.05]'
+                    }`}>
+                    {task.status === 'Completed' ? (
+                      <CheckCircle2 size={16} className="text-emerald-400" />
+                    ) : task.status === 'In Progress' ? (
+                      <Clock size={16} className="text-blue-400" />
+                    ) : (
+                      <Circle size={16} className="text-gray-500" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0">
+                    <h4 className="font-medium text-sm text-gray-200
+                      group-hover:text-white transition-colors truncate">
+                      {task.title}
+                    </h4>
+                    <p className="text-xs text-gray-500 mt-1 truncate">
+                      {task.project_name || 'Project'}
+                    </p>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap">
+                {/* Task Labels */}
+                <div className="flex items-center gap-2 flex-wrap sm:justify-end">
                   <span
-                    className={`text-xs px-3 py-1 rounded-full ${
-                      task.priority === 'High'
-                        ? 'bg-red-500/10 text-red-400'
-                        : task.priority === 'Medium'
-                        ? 'bg-amber-500/10 text-amber-400'
-                        : 'bg-emerald-500/10 text-emerald-400'
-                    }`}
+                    className={`text-[11px] font-medium px-3 py-1.5
+                      rounded-lg border ${
+                        task.priority === 'High'
+                          ? 'bg-red-500/10 text-red-400 border-red-500/10'
+                          : task.priority === 'Medium'
+                          ? 'bg-amber-500/10 text-amber-400 border-amber-500/10'
+                          : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/10'
+                      }`}
                   >
                     {task.priority}
                   </span>
 
                   <span
-                    className={`text-xs px-3 py-1 rounded-full ${
-                      task.status === 'Completed'
-                        ? 'bg-emerald-500/10 text-emerald-400'
-                        : task.status === 'In Progress'
-                        ? 'bg-blue-500/10 text-blue-400'
-                        : 'bg-white/[0.06] text-gray-300'
-                    }`}
+                    className={`text-[11px] font-medium px-3 py-1.5
+                      rounded-lg border ${
+                        task.status === 'Completed'
+                          ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/10'
+                          : task.status === 'In Progress'
+                          ? 'bg-blue-500/10 text-blue-400 border-blue-500/10'
+                          : 'bg-white/[0.04] text-gray-400 border-white/[0.06]'
+                      }`}
                   >
                     {task.status}
                   </span>
