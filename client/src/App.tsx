@@ -575,30 +575,66 @@ function Overview({
       </div>
 
       {/* Task Completion Progress */}
-      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
-        <div className="flex justify-between items-center mb-4">
+      <div className="relative overflow-hidden p-6 sm:p-7 rounded-2xl
+        bg-gradient-to-br from-[#191d2b] to-[#111521]
+        border border-white/[0.07]">
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-7">
           <div>
-            <h3 className="text-lg font-semibold">Task Completion</h3>
-            <p className="text-xs text-gray-500 mt-1">
+            <h3 className="text-lg font-semibold text-white">
+              Task Completion
+            </h3>
+            <p className="text-sm text-gray-500 mt-1">
               Overall team task completion rate
             </p>
           </div>
 
-          <span className="text-xl font-bold text-violet-400">
-            {loading ? '...' : `${completionPercentage}%`}
-          </span>
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-violet-500/10 flex items-center justify-center">
+              <CheckCircle2 size={21} className="text-violet-400" />
+            </div>
+            <div>
+              <p className="text-2xl font-bold text-violet-300 tabular-nums">
+                {loading ? '...' : `${completionPercentage}%`}
+              </p>
+              <p className="text-xs text-gray-500">Completed</p>
+            </div>
+          </div>
         </div>
 
-        <div className="w-full h-2.5 rounded-full bg-white/[0.06] overflow-hidden">
+        <div className="w-full h-3 rounded-full bg-white/[0.06] overflow-hidden">
           <div
-            className="h-full bg-gradient-to-r from-violet-600 to-purple-400 rounded-full transition-all duration-500"
+            className="h-full bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-400 rounded-full transition-all duration-700"
             style={{ width: `${completionPercentage}%` }}
           />
         </div>
 
-        <p className="text-xs text-gray-500 mt-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mt-7">
+          <div className="p-4 rounded-xl bg-white/[0.025] border border-white/[0.05]">
+            <p className="text-xs text-gray-500">Total Tasks</p>
+            <p className="text-xl font-semibold text-white mt-2">
+              {loading ? '...' : tasks.length}
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-emerald-500/[0.04] border border-emerald-500/10">
+            <p className="text-xs text-gray-500">Completed</p>
+            <p className="text-xl font-semibold text-emerald-400 mt-2">
+              {loading ? '...' : completedCount}
+            </p>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 p-4 rounded-xl bg-blue-500/[0.04] border border-blue-500/10">
+            <p className="text-xs text-gray-500">Remaining</p>
+            <p className="text-xl font-semibold text-blue-400 mt-2">
+              {loading ? '...' : pendingCount}
+            </p>
+          </div>
+        </div>
+
+        <p className="text-xs text-gray-500 mt-5">
           {loading
-            ? 'Loading progress...'
+            ? 'Loading task progress...'
             : `${completedCount} of ${tasks.length} tasks completed`}
         </p>
       </div>
