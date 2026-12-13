@@ -895,21 +895,67 @@ function Overview({
           </div>
         )}
       </div>
-
+    
       {/* Quick Access */}
-      <div className="p-6 sm:p-7 rounded-2xl bg-gradient-to-br from-[#151c2b] to-[#101622] border border-white/[0.07] shadow-[0_12px_40px_rgba(0,0,0,0.12)]">
-        <h3 className="text-lg font-semibold mb-1">Quick Access</h3>
-        <p className="text-xs text-gray-500 mb-5">
+      <div className="relative overflow-hidden p-6 sm:p-7 rounded-2xl
+        bg-gradient-to-br from-[#191d2b] to-[#111521]
+        border border-white/[0.07]
+        shadow-[0_12px_40px_rgba(0,0,0,0.15)]">
+
+        {/* Header */}
+        <div className="flex items-center gap-3 mb-1">
+          <div className="w-8 h-8 rounded-lg bg-violet-500/10
+            flex items-center justify-center">
+            <Sparkles size={17} className="text-violet-400" />
+          </div>
+
+          <h3 className="text-lg font-semibold text-white">
+            Quick Access
+          </h3>
+        </div>
+
+        <p className="text-xs text-gray-500 mb-6 ml-11">
           Jump directly to your workspace tools
         </p>
 
+        {/* Navigation Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {[
-            { name: 'Projects', icon: FolderKanban },
-            { name: 'Messages', icon: MessageSquare },
-            { name: 'Meetings', icon: CalendarDays },
-            { name: 'AI Assistant', icon: Bot },
-            { name: 'Tasks', icon: ClipboardList }
+            {
+              name: 'Projects',
+              icon: FolderKanban,
+              description: 'Manage your projects',
+              color: 'text-violet-400',
+              background: 'bg-violet-500/10'
+            },
+            {
+              name: 'Messages',
+              icon: MessageSquare,
+              description: 'Connect with your team',
+              color: 'text-blue-400',
+              background: 'bg-blue-500/10'
+            },
+            {
+              name: 'Meetings',
+              icon: CalendarDays,
+              description: 'Schedule team meetings',
+              color: 'text-emerald-400',
+              background: 'bg-emerald-500/10'
+            },
+            {
+              name: 'AI Assistant',
+              icon: Bot,
+              description: 'Get help from AI',
+              color: 'text-fuchsia-400',
+              background: 'bg-fuchsia-500/10'
+            },
+            {
+              name: 'Tasks',
+              icon: ClipboardList,
+              description: 'Track your work',
+              color: 'text-amber-400',
+              background: 'bg-amber-500/10'
+            }
           ].map(item => {
             const Icon = item.icon
 
@@ -917,14 +963,43 @@ function Overview({
               <button
                 key={item.name}
                 onClick={() => onNavigate(item.name)}
-                className="p-4 text-left rounded-xl bg-white/[0.025] hover:bg-violet-600/10 border border-white/[0.07] hover:border-violet-500/30 flex justify-between items-center transition-all"
+                className="group relative overflow-hidden p-4
+                  text-left rounded-xl
+                  bg-white/[0.025]
+                  border border-white/[0.06]
+                  hover:bg-violet-500/[0.06]
+                  hover:border-violet-500/30
+                  hover:-translate-y-0.5
+                  transition-all duration-300"
               >
-                <span className="flex items-center gap-3 text-sm text-gray-300">
-                  <Icon size={18} className="text-violet-400" />
-                  {item.name}
-                </span>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className={`w-10 h-10 shrink-0 rounded-xl
+                      ${item.background}
+                      flex items-center justify-center
+                      group-hover:scale-110 transition-transform duration-300`}>
+                      <Icon size={19} className={item.color} />
+                    </div>
 
-                <ArrowRight size={16} className="text-gray-500" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-200
+                        group-hover:text-white transition-colors">
+                        {item.name}
+                      </p>
+                      <p className="text-[11px] text-gray-500 mt-1">
+                        {item.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  <ArrowRight
+                    size={16}
+                    className="shrink-0 text-gray-600
+                      group-hover:text-violet-400
+                      group-hover:translate-x-1
+                      transition-all duration-300"
+                  />
+                </div>
               </button>
             )
           })}
