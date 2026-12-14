@@ -50,6 +50,8 @@ const chatRoute = require('./routes/chat');
 const meetingsRoute = require('./routes/meetings');
 const aiRoute = require('./routes/ai');
 
+require('./routes/taskReminders');
+
 // Home route
 app.get('/', (req, res) => {
     res.json({
