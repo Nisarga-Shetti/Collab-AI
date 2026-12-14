@@ -105,7 +105,7 @@ function runTaskReminders() {
             AND assignees.invitation_status = 'accepted'
             AND assignees.user_id IS NOT NULL
         WHERE tasks.due_date IS NOT NULL
-          AND tasks.status != 'Completed'
+          AND (tasks.status IS NULL OR tasks.status <> 'Completed')
           AND tasks.due_date <= ?
     `;
 
