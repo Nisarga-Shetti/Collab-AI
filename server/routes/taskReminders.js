@@ -172,4 +172,6 @@ cron.schedule(
 
 console.log('Task reminder scheduler initialized.');
 
-module.exports = { runTaskReminders };
+module.exports = {
+    runTaskReminders,
+};
