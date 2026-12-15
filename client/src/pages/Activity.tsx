@@ -16,6 +16,7 @@ const API = 'http://127.0.0.1:5000/api'
 
 type ActivityItem = {
   id: number
+  actor_name: string
   action: string
   description: string
   project_name: string
@@ -207,6 +208,10 @@ export default function Activity() {
 
               <div className="min-w-0 flex-1">
 
+                <p className="mb-1 text-xs font-semibold text-purple-400">
+                  {item.actor_name || 'Team member'}
+                </p>
+                
                 <p className="text-sm font-medium text-white">
                   {item.description}
                 </p>
