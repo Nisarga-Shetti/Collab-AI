@@ -52,6 +52,14 @@ type Comment = {
   created_at: string
 }
 
+type TaskHistoryItem = {
+  id: number
+  actor_name: string
+  action: string
+  description: string
+  created_at: string
+}
+
 const columns = [
   { name: 'To Do', icon: Circle },
   { name: 'In Progress', icon: Clock },
