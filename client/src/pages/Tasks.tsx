@@ -802,6 +802,50 @@ function Tasks() {
               </div>
             </div>
 
+            {/* Task Activity History */}
+            <div className="border-t border-white/10 pt-5 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-lg font-semibold">Activity History</h3>
+                <span className="text-xs text-gray-500">
+                  {taskHistory.length} events
+                </span>
+              </div>
+
+              {historyLoading ? (
+                <p className="text-sm text-gray-400">
+                  Loading activity history...
+                </p>
+              ) : historyError ? (
+                <p className="text-sm text-red-400">{historyError}</p>
+              ) : taskHistory.length === 0 ? (
+                <p className="text-sm text-gray-400">
+                  No history recorded yet.
+                </p>
+              ) : (
+                <div className="space-y-3 max-h-64 overflow-y-auto">
+                  {taskHistory.map((item) => (
+                    <div key={item.id} className="flex gap-3">
+                      <div className="mt-1 h-2 w-2 rounded-full bg-violet-400 shrink-0" />
+
+                      <div className="min-w-0 flex-1 rounded-xl bg-[#0b0814] border border-white/10 p-3">
+                        <p className="text-xs text-violet-300">
+                          {item.actor_name || 'Team member'}
+                        </p>
+
+                        <p className="text-sm text-gray-200 mt-1">
+                          {item.description}
+                        </p>
+
+                        <p className="text-xs text-gray-500 mt-2">
+                          {new Date(item.created_at).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            
             {/* Comments */}
             <div className="border-t border-white/10 pt-5 space-y-4">
               <h3 className="text-lg font-semibold">Task Comments</h3>
