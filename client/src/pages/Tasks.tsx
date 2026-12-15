@@ -227,8 +227,11 @@ function Tasks() {
       const headers = await getAuthHeaders()
 
       const response = await fetch(
-        `${API}/tasks/${taskId}/comments`,
-        { headers }
+        `${API}/activity?taskId=${taskId}&limit=100`,
+        {
+          headers,
+          cache: 'no-store'
+        }
       )
 
       const result = await response.json()
