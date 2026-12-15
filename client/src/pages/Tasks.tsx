@@ -92,6 +92,10 @@ function Tasks() {
   const [comments, setComments] = useState<Comment[]>([])
   const [newComment, setNewComment] = useState('')
   const [commentsLoading, setCommentsLoading] = useState(false)
+
+  const [taskHistory, setTaskHistory] = useState<TaskHistoryItem[]>([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
   const [commentSaving, setCommentSaving] = useState(false)
 
   const [projectId, setProjectId] = useState('')
