@@ -23,6 +23,24 @@ router.get('/', (req, res) => {
     const requestedLimit = parseInt(req.query.limit, 10) || 20;
     const limit = Math.min(Math.max(requestedLimit, 1), 100);
 
+    const taskId = req.query.taskId
+        ? parseInt(req.query.taskId, 10)
+        : null;
+
+    const taskFilter = taskId
+        ? 'AND activity_logs.task_id = ?'
+        : '';
+
+    if (
+        req.query.taskId &&
+        (!Number.isInteger(taskId) || taskId <= 0)
+    ) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid task ID'
+        });
+    }
+
     // Find whether the signed-in user belongs to another user's team
     const membershipSql = `
         SELECT owner_user_id
@@ -75,6 +93,7 @@ router.get('/', (req, res) => {
                 AND team_members.owner_user_id = projects.user_id
                 AND team_members.invitation_status = 'accepted'
             WHERE projects.user_id = ?
+            ${taskFilter}
             ORDER BY activity_logs.created_at DESC
             LIMIT ?
         `;
