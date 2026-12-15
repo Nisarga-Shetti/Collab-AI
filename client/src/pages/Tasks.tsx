@@ -296,6 +296,7 @@ function Tasks() {
 
       setNewComment('')
       await loadComments(selectedTask.id)
+      await loadTaskHistory(selectedTask.id)
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Unable to add comment'
@@ -845,7 +846,7 @@ function Tasks() {
                 </div>
               )}
             </div>
-            
+
             {/* Comments */}
             <div className="border-t border-white/10 pt-5 space-y-4">
               <h3 className="text-lg font-semibold">Task Comments</h3>
