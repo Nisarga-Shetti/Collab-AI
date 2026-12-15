@@ -208,6 +208,8 @@ function Tasks() {
     setSelectedTask(null)
     setComments([])
     setNewComment('')
+    setTaskHistory([])
+    setHistoryError('')
   }
 
   async function loadComments(taskId: number) {
