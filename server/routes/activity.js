@@ -27,10 +27,6 @@ router.get('/', (req, res) => {
         ? parseInt(req.query.taskId, 10)
         : null;
 
-    const taskFilter = taskId
-        ? 'AND activity_logs.task_id = ?'
-        : '';
-
     if (
         req.query.taskId &&
         (!Number.isInteger(taskId) || taskId <= 0)
@@ -40,6 +36,10 @@ router.get('/', (req, res) => {
             message: 'Invalid task ID'
         });
     }
+
+    const taskFilter = taskId
+        ? 'AND activity_logs.task_id = ?'
+        : '';
 
     // Find whether the signed-in user belongs to another user's team
     const membershipSql = `
@@ -98,26 +98,26 @@ router.get('/', (req, res) => {
             LIMIT ?
         `;
 
-        db.query(
-            sql,
-            [ownerId, ownerId, limit],
-            (err, results) => {
-                if (err) {
-                    console.error('Activity Feed error:', err.message);
+        const queryParams = taskId
+            ? [ownerId, ownerId, taskId, limit]
+            : [ownerId, ownerId, limit];
 
-                    return res.status(500).json({
-                        success: false,
-                        message: 'Could not load activities'
-                    });
-                }
+        db.query(sql, queryParams, (err, results) => {
+            if (err) {
+                console.error('Activity Feed error:', err.message);
 
-                res.json({
-                    success: true,
-                    count: results.length,
-                    activities: results
+                return res.status(500).json({
+                    success: false,
+                    message: 'Could not load activities'
                 });
             }
-        );
+
+            res.json({
+                success: true,
+                count: results.length,
+                activities: results
+            });
+        });
     });
 });
 
