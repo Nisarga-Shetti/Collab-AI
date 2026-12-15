@@ -196,9 +196,12 @@ function Tasks() {
 
   function openTaskDetails(task: Task) {
     setSelectedTask(task)
-    setNewComment('')
     setComments([])
+    setNewComment('')
+    setTaskHistory([])
+    setHistoryError('')
     loadComments(task.id)
+    loadTaskHistory(task.id)
   }
 
   function closeTaskDetails() {
