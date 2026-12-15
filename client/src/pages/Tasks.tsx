@@ -234,6 +234,34 @@ function Tasks() {
     }
   }
 
+  async function loadTaskHistory(taskId: number) {
+    try {
+      setHistoryLoading(true)
+      setHistoryError('')
+
+      const headers = await getAuthHeaders()
+
+      const response = await fetch(
+        `${API}/activity?taskId=${taskId}&limit=100`,
+        { headers }
+      )
+
+      const result = await response.json()
+
+      if (!response.ok) {
+        throw new Error(result.message || 'Unable to load task history')
+      }
+
+      setTaskHistory(result.activities || [])
+    } catch (err) {
+      setHistoryError(
+        err instanceof Error ? err.message : 'Unable to load task history'
+      )
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
   async function addComment() {
     if (!selectedTask || !newComment.trim()) {
       return
