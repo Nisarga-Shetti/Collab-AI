@@ -431,7 +431,7 @@ router.put('/:id', (req, res) => {
 
         if (!isAdmin) {
             const checkSql = `
-                SELECT tasks.id, tasks.project_id, tasks.title
+                SELECT tasks.id, tasks.project_id, tasks.title, tasks.status
                 FROM tasks
                 INNER JOIN projects
                     ON tasks.project_id = projects.id
@@ -735,7 +735,7 @@ router.put('/:id', (req, res) => {
                                         `Updated task "${title.trim()}"`
                                     );
                                 }
-                                
+
                                 createNotification(
                                     req.userId,
                                     project_id,
