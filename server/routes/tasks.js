@@ -386,6 +386,7 @@ router.post('/', (req, res) => {
 // ==========================================
 
 router.put('/:id', (req, res) => {
+    console.log('TASK PUT ROUTE HIT:', req.params.id, req.body);
     const { id } = req.params;
 
     getMembership(req.userId, (roleErr, member) => {
