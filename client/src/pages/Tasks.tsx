@@ -691,11 +691,21 @@ function Tasks() {
                           {task.assigned_to || 'Unassigned'}
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <CalendarDays size={15} />
-                          {task.due_date
-                            ? task.due_date.slice(0, 10)
-                            : 'No deadline'}
+                          {task.due_date ? (
+                            <>
+                              {task.due_date.slice(0, 10)}
+
+                              {getOverdueDays(task.due_date, task.status) > 0 && (
+                                <span className="text-red-400 font-semibold">
+                                  ({getOverdueDays(task.due_date, task.status)} days overdue)
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            'No deadline'
+                          )}
                         </div>
                       </div>
 
