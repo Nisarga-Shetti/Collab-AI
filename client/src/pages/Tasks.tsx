@@ -165,25 +165,52 @@ function Tasks() {
   }, [])
 
   const filteredTasks = useMemo(() => {
-    return tasks.filter((task) => {
-      const searchTerm = search.trim().toLowerCase()
+    return tasks
+      .filter((task) => {
+        const searchTerm = search.trim().toLowerCase()
 
-      const matchesSearch =
-        task.title.toLowerCase().includes(searchTerm) ||
-        (task.project_name || '').toLowerCase().includes(searchTerm) ||
-        (task.assigned_to || '').toLowerCase().includes(searchTerm) ||
-        task.priority.toLowerCase().includes(searchTerm) ||
-        task.status.toLowerCase().includes(searchTerm)
+        const matchesSearch =
+          task.title.toLowerCase().includes(searchTerm) ||
+          (task.project_name || '').toLowerCase().includes(searchTerm) ||
+          (task.assigned_to || '').toLowerCase().includes(searchTerm) ||
+          task.priority.toLowerCase().includes(searchTerm) ||
+          task.status.toLowerCase().includes(searchTerm)
 
-      const matchesFilter =
-        filter === 'All' ||
-        task.priority === filter ||
-        (filter === 'Overdue' &&
-          getOverdueDays(task.due_date, task.status) > 0)
+        const matchesFilter =
+          filter === 'All' ||
+          task.priority === filter ||
+          (filter === 'Overdue' &&
+            getOverdueDays(task.due_date, task.status) > 0)
 
-      return matchesSearch && matchesFilter
-    })
-  }, [tasks, search, filter])
+        return matchesSearch && matchesFilter
+      })
+      .sort((a, b) => {
+        switch (sortBy) {
+          case 'oldest':
+            return a.id - b.id
+
+          case 'due_earliest':
+            return (a.due_date || '9999-12-31').localeCompare(
+              b.due_date || '9999-12-31'
+            )
+
+          case 'due_latest':
+            return (b.due_date || '0000-01-01').localeCompare(
+              a.due_date || '0000-01-01'
+            )
+
+          case 'priority':
+            return (
+              ['High', 'Medium', 'Low'].indexOf(a.priority) -
+              ['High', 'Medium', 'Low'].indexOf(b.priority)
+            )
+
+          case 'newest':
+          default:
+            return b.id - a.id
+        }
+      })
+  }, [tasks, search, filter, sortBy])
 
   const todoCount = tasks.filter(
     (task) => task.status === 'To Do'
