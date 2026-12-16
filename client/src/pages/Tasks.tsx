@@ -557,10 +557,19 @@ function Tasks() {
             >
               <div className="flex justify-between items-center text-gray-400">
                 <span className="text-sm">{item.label}</span>
-                <Icon size={21} className="text-violet-400" />
+                <Icon
+                  size={21}
+                  className={item.label === 'Overdue' ? 'text-red-400' : 'text-violet-400'}
+                />
               </div>
 
-              <h2 className="text-3xl font-bold mt-4">
+              <h2
+                className={`text-3xl font-bold mt-4 ${
+                  item.label === 'Overdue' && item.value > 0
+                    ? 'text-red-400'
+                    : 'text-white'
+                }`}
+              >
                 {loading ? '...' : item.value}
               </h2>
             </div>
