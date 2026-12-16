@@ -624,7 +624,7 @@ router.put('/:id', (req, res) => {
 
                         const previousDueDate = normalizeDate(previousTask.due_date);
                         const newDueDate = normalizeDate(due_date);
-                        
+
                         const updateSql = `
                             UPDATE tasks
                             SET project_id = ?,
@@ -680,14 +680,62 @@ router.put('/:id', (req, res) => {
                                     });
                                 }
 
-                                logActivity(
-                                    req.userId,
-                                    project_id,
-                                    id,
-                                    'task_updated',
-                                    `Updated task "${title.trim()}"`
-                                );
+                                let hasTrackedChanges = false;
 
+                                if (previousTask.status !== status) {
+                                    logActivity(
+                                        req.userId,
+                                        project_id,
+                                        id,
+                                        'task_status_changed',
+                                        `Changed status from "${previousTask.status}" to "${status}" for task "${title.trim()}"`
+                                    );
+                                    hasTrackedChanges = true;
+                                }
+
+                                if (previousTask.priority !== priority) {
+                                    logActivity(
+                                        req.userId,
+                                        project_id,
+                                        id,
+                                        'task_priority_changed',
+                                        `Changed priority from "${previousTask.priority}" to "${priority}" for task "${title.trim()}"`
+                                    );
+                                    hasTrackedChanges = true;
+                                }
+
+                                if (previousAssignee !== newAssignee) {
+                                    logActivity(
+                                        req.userId,
+                                        project_id,
+                                        id,
+                                        'task_assigned',
+                                        `Changed assignee from "${previousAssignee || 'Unassigned'}" to "${newAssignee || 'Unassigned'}" for task "${title.trim()}"`
+                                    );
+                                    hasTrackedChanges = true;
+                                }
+
+                                if (previousDueDate !== newDueDate) {
+                                    logActivity(
+                                        req.userId,
+                                        project_id,
+                                        id,
+                                        'task_due_date_changed',
+                                        `Changed due date from "${previousDueDate || 'No due date'}" to "${newDueDate || 'No due date'}" for task "${title.trim()}"`
+                                    );
+                                    hasTrackedChanges = true;
+                                }
+
+                                if (!hasTrackedChanges) {
+                                    logActivity(
+                                        req.userId,
+                                        project_id,
+                                        id,
+                                        'task_updated',
+                                        `Updated task "${title.trim()}"`
+                                    );
+                                }
+                                
                                 createNotification(
                                     req.userId,
                                     project_id,
