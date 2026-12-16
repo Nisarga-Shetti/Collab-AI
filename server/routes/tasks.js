@@ -684,6 +684,13 @@ router.put('/:id', (req, res) => {
 
                                 let hasTrackedChanges = false;
 
+                                console.log('TASK CHANGE DEBUG:', {
+                                    oldStatus: previousTask.status,
+                                    newStatus: status,
+                                    oldPriority: previousTask.priority,
+                                    newPriority: priority
+                                });
+
                                 if (previousTask.status !== status) {
                                     logActivity(
                                         req.userId,
