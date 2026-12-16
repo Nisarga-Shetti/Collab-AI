@@ -552,14 +552,20 @@ router.put('/:id', (req, res) => {
         }
 
         const previousSql = `
-            SELECT tasks.assigned_to
+            SELECT
+                tasks.project_id,
+                tasks.title,
+                tasks.assigned_to,
+                tasks.priority,
+                tasks.status,
+                tasks.due_date
             FROM tasks
             INNER JOIN projects
                 ON projects.id = tasks.project_id
             WHERE tasks.id = ?
-              AND projects.user_id = ?
+            AND projects.user_id = ?
         `;
-
+        
         db.query(
             previousSql,
             [id, req.userId],
@@ -601,11 +607,24 @@ router.put('/:id', (req, res) => {
                             });
                         }
 
-                        const previousAssignee =
-                            previousRows[0].assigned_to || null;
+                        const previousTask = previousRows[0];
 
+                        const previousAssignee = previousTask.assigned_to || null;
                         const newAssignee = assigned_to || null;
 
+                        const normalizeDate = (value) => {
+                            if (!value) return null;
+
+                            if (value instanceof Date) {
+                                return value.toISOString().slice(0, 10);
+                            }
+
+                            return String(value).slice(0, 10);
+                        };
+
+                        const previousDueDate = normalizeDate(previousTask.due_date);
+                        const newDueDate = normalizeDate(due_date);
+                        
                         const updateSql = `
                             UPDATE tasks
                             SET project_id = ?,
