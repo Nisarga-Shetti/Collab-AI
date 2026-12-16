@@ -172,7 +172,10 @@ function Tasks() {
           .includes(search.toLowerCase())
 
       const matchesFilter =
-        filter === 'All' || task.priority === filter
+        filter === 'All' ||
+        task.priority === filter ||
+        (filter === 'Overdue' &&
+          getOverdueDays(task.due_date, task.status) > 0)
 
       return matchesSearch && matchesFilter
     })
@@ -599,6 +602,7 @@ function Tasks() {
           <option value="High">High Priority</option>
           <option value="Medium">Medium Priority</option>
           <option value="Low">Low Priority</option>
+          <option value="Overdue">Overdue Tasks</option>
         </select>
       </div>
 
