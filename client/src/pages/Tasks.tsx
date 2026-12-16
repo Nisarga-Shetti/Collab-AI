@@ -190,6 +190,10 @@ function Tasks() {
     (task) => task.status === 'Completed'
   ).length
 
+  const overdueCount = tasks.filter(
+    (task) => getOverdueDays(task.due_date, task.status) > 0
+  ).length
+
   function resetForm() {
     setTitle('')
     setDescription('')
@@ -536,12 +540,13 @@ function Tasks() {
       )}
 
       {/* Statistics */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-5">
         {[
           { label: 'Total Tasks', value: tasks.length, icon: ListTodo },
           { label: 'To Do', value: todoCount, icon: Circle },
           { label: 'In Progress', value: progressCount, icon: Clock },
           { label: 'Completed', value: completedCount, icon: CheckCircle2 },
+          { label: 'Overdue', value: overdueCount, icon: Clock },
         ].map((item) => {
           const Icon = item.icon
 
