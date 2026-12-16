@@ -474,6 +474,20 @@ function Tasks() {
     }
   }
 
+  function getOverdueDays(dueDate: string | null, taskStatus: string) {
+    if (!dueDate || taskStatus === 'Completed') return 0
+
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
+    const due = new Date(`${dueDate.slice(0, 10)}T00:00:00`)
+    const difference = today.getTime() - due.getTime()
+
+    return difference > 0
+      ? Math.floor(difference / (1000 * 60 * 60 * 24))
+      : 0
+  }
+
   function priorityStyle(value: string) {
     if (value === 'High') return 'bg-red-500/15 text-red-400'
     if (value === 'Medium') return 'bg-amber-500/15 text-amber-400'
