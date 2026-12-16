@@ -493,13 +493,15 @@ router.put('/:id', (req, res) => {
                                 });
                             }
 
-                            logActivity(
-                                req.userId,
-                                task.project_id,
-                                id,
-                                'task_updated',
-                                `Updated status of task "${task.title}" to ${status}`
-                            );
+                            if (task.status !== status) {
+                                logActivity(
+                                    req.userId,
+                                    task.project_id,
+                                    id,
+                                    'task_status_changed',
+                                    `Changed status from "${task.status}" to "${status}" for task "${task.title}"`
+                                );
+                            }
 
                             createNotification(
                                 ownerId,
