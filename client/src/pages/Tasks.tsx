@@ -165,11 +165,14 @@ function Tasks() {
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {
+      const searchTerm = search.trim().toLowerCase()
+
       const matchesSearch =
-        task.title.toLowerCase().includes(search.toLowerCase()) ||
-        (task.project_name || '')
-          .toLowerCase()
-          .includes(search.toLowerCase())
+        task.title.toLowerCase().includes(searchTerm) ||
+        (task.project_name || '').toLowerCase().includes(searchTerm) ||
+        (task.assigned_to || '').toLowerCase().includes(searchTerm) ||
+        task.priority.toLowerCase().includes(searchTerm) ||
+        task.status.toLowerCase().includes(searchTerm)
 
       const matchesFilter =
         filter === 'All' ||
