@@ -1052,6 +1052,74 @@ export default function TeamMembers() {
               </select>
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm mb-2">Department</label>
+                <input
+                  type="text"
+                  value={form.department}
+                  onChange={(e) => setForm({ ...form, department: e.target.value })}
+                  placeholder="e.g. Engineering"
+                  className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Designation / Job Title</label>
+                <input
+                  type="text"
+                  value={form.designation}
+                  onChange={(e) => setForm({ ...form, designation: e.target.value })}
+                  placeholder="e.g. Software Developer"
+                  className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Phone</label>
+                <input
+                  type="tel"
+                  value={form.phone}
+                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                  placeholder="Enter phone number"
+                  className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Joining Date</label>
+                <input
+                  type="date"
+                  value={form.joining_date}
+                  onChange={(e) => setForm({ ...form, joining_date: e.target.value })}
+                  className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2"
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Employment Status</label>
+                <select
+                  value={form.employment_status}
+                  onChange={(e) => setForm({ ...form, employment_status: e.target.value })}
+                  className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Inactive">Inactive</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm mb-2">Profile Image URL</label>
+                <input
+                  type="url"
+                  value={form.profile_image}
+                  onChange={(e) => setForm({ ...form, profile_image: e.target.value })}
+                  placeholder="https://example.com/photo.jpg"
+                  className="w-full rounded-lg border border-gray-300 bg-transparent px-3 py-2"
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap gap-3 pt-2">
 
               <button
