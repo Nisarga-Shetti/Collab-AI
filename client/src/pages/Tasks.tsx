@@ -215,6 +215,13 @@ function Tasks() {
       })
   }, [tasks, search, filter, sortBy])
 
+  const totalPages = Math.ceil(filteredTasks.length / tasksPerPage)
+
+  const paginatedTasks = filteredTasks.slice(
+    (currentPage - 1) * tasksPerPage,
+    currentPage * tasksPerPage
+  )
+
   const todoCount = tasks.filter(
     (task) => task.status === 'To Do'
   ).length
