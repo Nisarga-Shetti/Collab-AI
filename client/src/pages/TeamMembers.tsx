@@ -1200,9 +1200,20 @@ export default function TeamMembers() {
 
                 <div className="flex items-start justify-between">
 
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-purple-500/20 text-lg font-bold text-purple-300">
-                    {member.name.charAt(0).toUpperCase()}
-                  </div>
+                  {member.profile_image ? (
+                    <img
+                      src={member.profile_image}
+                      alt={member.name}
+                      className="h-12 w-12 rounded-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none'
+                      }}
+                    />
+                  ) : (
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-purple-500/20 text-lg font-bold text-purple-300">
+                      {member.name.charAt(0).toUpperCase()}
+                    </div>
+                  )}
 
                   <div className="flex gap-2">
 
@@ -1248,6 +1259,22 @@ export default function TeamMembers() {
                   <Mail size={14} />
                   {member.email || 'No email added'}
                 </p>
+
+                <div className="mt-3 space-y-2">
+                  {member.designation && (
+                    <p className="text-sm text-gray-300">
+                      <span className="text-gray-500">Designation:</span>{' '}
+                      {member.designation}
+                    </p>
+                  )}
+
+                  {member.department && (
+                    <p className="text-sm text-gray-300">
+                      <span className="text-gray-500">Department:</span>{' '}
+                      {member.department}
+                    </p>
+                  )}
+                </div>
 
                 {/* Role and Account Status */}
 
