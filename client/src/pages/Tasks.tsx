@@ -686,7 +686,7 @@ function Tasks() {
           {columns.map((column) => {
             const Icon = column.icon
 
-            const columnTasks = filteredTasks.filter(
+            const columnTasks = paginatedTasks.filter(
               (task) => task.status === column.name
             )
 
