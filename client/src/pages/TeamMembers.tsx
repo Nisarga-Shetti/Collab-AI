@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from 'react'
 import { useAuth } from '@clerk/react'
 import {
@@ -46,6 +45,12 @@ type TeamMember = {
   invitation_status?: 'not_invited' | 'pending' | 'accepted' | 'revoked' | 'expired'
   invited_at?: string | null
   joined_at?: string | null
+  department: string | null
+  designation: string | null
+  phone: string | null
+  joining_date: string | null
+  employment_status: 'Active' | 'Inactive'
+  profile_image: string | null
   created_at?: string
 }
 
