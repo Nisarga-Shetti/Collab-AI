@@ -188,6 +188,12 @@ router.put('/:id', (req, res) => {
             ? email.trim().toLowerCase()
             : null,
         role || 'Member',
+        department?.trim() || null,
+        designation?.trim() || null,
+        phone?.trim() || null,
+        joining_date || null,
+        employment_status || 'Active',
+        profile_image?.trim() || null,
         id,
         req.userId
     ];
