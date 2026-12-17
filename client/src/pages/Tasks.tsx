@@ -66,6 +66,8 @@ const columns = [
   { name: 'Completed', icon: CheckCircle2 },
 ] as const
 
+const tasksPerPage = 6
+
 function Tasks() {
   const { getToken } = useAuth()
 
@@ -91,19 +93,13 @@ function Tasks() {
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All')
-  
   const [sortBy, setSortBy] = useState('newest')
+
   const [columnPages, setColumnPages] = useState({
     'To Do': 1,
     'In Progress': 1,
     'Completed': 1,
   })
-
-const tasksPerPage = 6
-
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [search, filter, sortBy])
 
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -129,6 +125,38 @@ const tasksPerPage = 6
 
   const isAdmin = userRole.toLowerCase() === 'admin'
 
+  // Reset Kanban pagination when search, filter, or sorting changes.
+  useEffect(() => {
+    setColumnPages({
+      'To Do': 1,
+      'In Progress': 1,
+      'Completed': 1,
+    })
+  }, [search, filter, sortBy])
+
+  function getOverdueDays(
+    dueDate: string | null,
+    taskStatus: string
+  ) {
+    if (!dueDate || taskStatus === 'Completed') return 0
+
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+
+    const due = new Date(`${dueDate.slice(0, 10)}T00:00:00`)
+    const difference = today.getTime() - due.getTime()
+
+    return difference > 0
+      ? Math.floor(difference / (1000 * 60 * 60 * 24))
+      : 0
+  }
+
+  function priorityStyle(value: string) {
+    if (value === 'High') return 'bg-red-500/15 text-red-400'
+    if (value === 'Medium') return 'bg-amber-500/15 text-amber-400'
+    return 'bg-emerald-500/15 text-emerald-400'
+  }
+
   async function loadData() {
     try {
       setLoading(true)
@@ -151,8 +179,14 @@ const tasksPerPage = 6
           fetch(`${API}/team`, { headers }),
         ])
 
-      if (!taskResponse.ok || !projectResponse.ok || !teamResponse.ok) {
-        throw new Error('Unable to load tasks, projects, or team members')
+      if (
+        !taskResponse.ok ||
+        !projectResponse.ok ||
+        !teamResponse.ok
+      ) {
+        throw new Error(
+          'Unable to load tasks, projects, or team members'
+        )
       }
 
       const taskData = await taskResponse.json()
@@ -176,6 +210,7 @@ const tasksPerPage = 6
     loadData()
   }, [])
 
+  // Search, filter, and sort tasks.
   const filteredTasks = useMemo(() => {
     return tasks
       .filter((task) => {
@@ -183,8 +218,12 @@ const tasksPerPage = 6
 
         const matchesSearch =
           task.title.toLowerCase().includes(searchTerm) ||
-          (task.project_name || '').toLowerCase().includes(searchTerm) ||
-          (task.assigned_to || '').toLowerCase().includes(searchTerm) ||
+          (task.project_name || '')
+            .toLowerCase()
+            .includes(searchTerm) ||
+          (task.assigned_to || '')
+            .toLowerCase()
+            .includes(searchTerm) ||
           task.priority.toLowerCase().includes(searchTerm) ||
           task.status.toLowerCase().includes(searchTerm)
 
@@ -223,13 +262,6 @@ const tasksPerPage = 6
         }
       })
   }, [tasks, search, filter, sortBy])
-
-  const totalPages = Math.ceil(filteredTasks.length / tasksPerPage)
-
-  const paginatedTasks = filteredTasks.slice(
-    (currentPage - 1) * tasksPerPage,
-    currentPage * tasksPerPage
-  )
 
   const todoCount = tasks.filter(
     (task) => task.status === 'To Do'
@@ -287,7 +319,7 @@ const tasksPerPage = 6
         `${API}/activity?taskId=${taskId}&limit=100`,
         {
           headers,
-          cache: 'no-store'
+          cache: 'no-store',
         }
       )
 
@@ -316,19 +348,26 @@ const tasksPerPage = 6
 
       const response = await fetch(
         `${API}/activity?taskId=${taskId}&limit=100`,
-        { headers }
+        {
+          headers,
+          cache: 'no-store',
+        }
       )
 
       const result = await response.json()
 
       if (!response.ok) {
-        throw new Error(result.message || 'Unable to load task history')
+        throw new Error(
+          result.message || 'Unable to load task history'
+        )
       }
 
       setTaskHistory(result.activities || [])
     } catch (err) {
       setHistoryError(
-        err instanceof Error ? err.message : 'Unable to load task history'
+        err instanceof Error
+          ? err.message
+          : 'Unable to load task history'
       )
     } finally {
       setHistoryLoading(false)
@@ -379,7 +418,9 @@ const tasksPerPage = 6
       return
     }
 
-    if (!window.confirm('Are you sure you want to delete this comment?')) {
+    if (
+      !window.confirm('Are you sure you want to delete this comment?')
+    ) {
       return
     }
 
@@ -531,26 +572,6 @@ const tasksPerPage = 6
     }
   }
 
-  function getOverdueDays(dueDate: string | null, taskStatus: string) {
-    if (!dueDate || taskStatus === 'Completed') return 0
-
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-
-    const due = new Date(`${dueDate.slice(0, 10)}T00:00:00`)
-    const difference = today.getTime() - due.getTime()
-
-    return difference > 0
-      ? Math.floor(difference / (1000 * 60 * 60 * 24))
-      : 0
-  }
-
-  function priorityStyle(value: string) {
-    if (value === 'High') return 'bg-red-500/15 text-red-400'
-    if (value === 'Medium') return 'bg-amber-500/15 text-amber-400'
-    return 'bg-emerald-500/15 text-emerald-400'
-  }
-
   return (
     <div className="space-y-7">
 
@@ -612,7 +633,11 @@ const tasksPerPage = 6
                 <span className="text-sm">{item.label}</span>
                 <Icon
                   size={21}
-                  className={item.label === 'Overdue' ? 'text-red-400' : 'text-violet-400'}
+                  className={
+                    item.label === 'Overdue'
+                      ? 'text-red-400'
+                      : 'text-violet-400'
+                  }
                 />
               </div>
 
@@ -630,15 +655,15 @@ const tasksPerPage = 6
         })}
       </div>
 
-      {/* Search and Filter */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      {/* Search, Filter, and Sorting */}
+      <div className="flex flex-col lg:flex-row gap-3">
         <div className="flex items-center gap-3 flex-1 px-4 py-3 rounded-xl bg-[#171225] border border-white/10">
-          <Search size={18} className="text-gray-400" />
+          <Search size={18} className="text-gray-400 shrink-0" />
 
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search tasks or projects..."
+            placeholder="Search title, project, assignee, priority or status..."
             className="bg-transparent outline-none w-full text-sm"
           />
         </div>
@@ -646,31 +671,20 @@ const tasksPerPage = 6
         <select
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
+          aria-label="Filter tasks"
           className="px-4 py-3 rounded-xl bg-[#171225] border border-white/10 text-sm"
         >
-          <option value="All">All Priorities</option>
+          <option value="All">All Filters</option>
           <option value="High">High Priority</option>
           <option value="Medium">Medium Priority</option>
           <option value="Low">Low Priority</option>
           <option value="Overdue">Overdue Tasks</option>
         </select>
 
-        <select
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          className="px-4 py-3 rounded-xl bg-[#171225] border border-white/10 text-sm"
-        >
-          <option value="All">All Priorities</option>
-          <option value="High">High Priority</option>
-          <option value="Medium">Medium Priority</option>
-          <option value="Low">Low Priority</option>
-          <option value="Overdue">Overdue Tasks</option>
-        </select>
-
-        {/* Sorting Dropdown */}
         <select
           value={sortBy}
           onChange={(e) => setSortBy(e.target.value)}
+          aria-label="Sort tasks"
           className="px-4 py-3 rounded-xl bg-[#171225] border border-white/10 text-sm"
         >
           <option value="newest">Newest First</option>
@@ -700,7 +714,9 @@ const tasksPerPage = 6
             )
 
             const currentPage = columnPages[column.name]
-            const totalPages = Math.ceil(allColumnTasks.length / tasksPerPage)
+            const totalPages = Math.ceil(
+              allColumnTasks.length / tasksPerPage
+            )
 
             const columnTasks = allColumnTasks.slice(
               (currentPage - 1) * tasksPerPage,
@@ -719,7 +735,7 @@ const tasksPerPage = 6
                   </div>
 
                   <span className="px-3 py-1 rounded-full bg-white/10 text-xs">
-                    {columnTasks.length}
+                    {allColumnTasks.length}
                   </span>
                 </div>
 
@@ -794,13 +810,22 @@ const tasksPerPage = 6
 
                         <div className="flex items-center gap-2 flex-wrap">
                           <CalendarDays size={15} />
+
                           {task.due_date ? (
                             <>
                               {task.due_date.slice(0, 10)}
 
-                              {getOverdueDays(task.due_date, task.status) > 0 && (
+                              {getOverdueDays(
+                                task.due_date,
+                                task.status
+                              ) > 0 && (
                                 <span className="text-red-400 font-semibold">
-                                  ({getOverdueDays(task.due_date, task.status)} days overdue)
+                                  (
+                                  {getOverdueDays(
+                                    task.due_date,
+                                    task.status
+                                  )}{' '}
+                                  days overdue)
                                 </span>
                               )}
                             </>
@@ -840,6 +865,7 @@ const tasksPerPage = 6
                   )}
                 </div>
 
+                {/* Column Pagination */}
                 {totalPages > 1 && (
                   <div className="flex items-center justify-between mt-4">
                     <button
@@ -865,7 +891,10 @@ const tasksPerPage = 6
                       onClick={() =>
                         setColumnPages((prev) => ({
                           ...prev,
-                          [column.name]: Math.min(totalPages, currentPage + 1),
+                          [column.name]: Math.min(
+                            totalPages,
+                            currentPage + 1
+                          ),
                         }))
                       }
                       disabled={currentPage === totalPages}
@@ -878,35 +907,6 @@ const tasksPerPage = 6
               </div>
             )
           })}
-        </div>
-      )}
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-4">
-          <button
-            type="button"
-            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
-            disabled={currentPage === 1}
-            className="px-4 py-2 rounded-lg bg-[#171225] border border-white/10 text-sm disabled:opacity-40"
-          >
-            Previous
-          </button>
-
-          <span className="text-sm text-gray-400">
-            Page {currentPage} of {totalPages}
-          </span>
-
-          <button
-            type="button"
-            onClick={() =>
-              setCurrentPage((page) => Math.min(totalPages, page + 1))
-            }
-            disabled={currentPage === totalPages}
-            className="px-4 py-2 rounded-lg bg-[#171225] border border-white/10 text-sm disabled:opacity-40"
-          >
-            Next
-          </button>
         </div>
       )}
 
@@ -1008,6 +1008,7 @@ const tasksPerPage = 6
             <div className="border-t border-white/10 pt-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-semibold">Activity History</h3>
+
                 <span className="text-xs text-gray-500">
                   {taskHistory.length} events
                 </span>
