@@ -264,7 +264,15 @@ export default function TeamMembers() {
     setForm({
       name: member.name,
       email: member.email || '',
-      role: member.role || 'Member'
+      role: member.role || 'Member',
+      department: member.department || '',
+      designation: member.designation || '',
+      phone: member.phone || '',
+      joining_date: member.joining_date
+        ? member.joining_date.slice(0, 10)
+        : '',
+      employment_status: member.employment_status || 'Active',
+      profile_image: member.profile_image || ''
     })
 
     setEditingId(member.id)
