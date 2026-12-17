@@ -94,8 +94,19 @@ router.post('/', (req, res) => {
 
     const sql = `
         INSERT INTO team_members
-        (owner_user_id, name, email, role)
-        VALUES (?, ?, ?, ?)
+        (
+            owner_user_id,
+            name,
+            email,
+            role,
+            department,
+            designation,
+            phone,
+            joining_date,
+            employment_status,
+            profile_image
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const values = [
