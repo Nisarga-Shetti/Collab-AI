@@ -828,6 +828,35 @@ function Tasks() {
         </div>
       )}
 
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+            disabled={currentPage === 1}
+            className="px-4 py-2 rounded-lg bg-[#171225] border border-white/10 text-sm disabled:opacity-40"
+          >
+            Previous
+          </button>
+
+          <span className="text-sm text-gray-400">
+            Page {currentPage} of {totalPages}
+          </span>
+
+          <button
+            type="button"
+            onClick={() =>
+              setCurrentPage((page) => Math.min(totalPages, page + 1))
+            }
+            disabled={currentPage === totalPages}
+            className="px-4 py-2 rounded-lg bg-[#171225] border border-white/10 text-sm disabled:opacity-40"
+          >
+            Next
+          </button>
+        </div>
+      )}
+
       {/* Task Detail Modal */}
       {selectedTask && (
         <div
