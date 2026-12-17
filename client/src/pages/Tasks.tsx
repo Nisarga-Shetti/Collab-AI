@@ -93,6 +93,9 @@ function Tasks() {
   const [filter, setFilter] = useState('All')
   
   const [sortBy, setSortBy] = useState('newest')
+  const [currentPage, setCurrentPage] = useState(1)
+  const tasksPerPage = 6
+
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
