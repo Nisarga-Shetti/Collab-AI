@@ -695,8 +695,16 @@ const tasksPerPage = 6
           {columns.map((column) => {
             const Icon = column.icon
 
-            const columnTasks = paginatedTasks.filter(
+            const allColumnTasks = filteredTasks.filter(
               (task) => task.status === column.name
+            )
+
+            const currentPage = columnPages[column.name]
+            const totalPages = Math.ceil(allColumnTasks.length / tasksPerPage)
+
+            const columnTasks = allColumnTasks.slice(
+              (currentPage - 1) * tasksPerPage,
+              currentPage * tasksPerPage
             )
 
             return (
