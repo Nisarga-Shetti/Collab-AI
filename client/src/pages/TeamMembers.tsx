@@ -1276,6 +1276,25 @@ export default function TeamMembers() {
                   )}
                 </div>
 
+                {(member.phone || member.joining_date) && (
+                  <div className="mt-3 space-y-2">
+                    {member.phone && (
+                      <p className="text-sm text-gray-400">
+                        Phone: <span className="text-gray-300">{member.phone}</span>
+                      </p>
+                    )}
+
+                    {member.joining_date && (
+                      <p className="text-sm text-gray-400">
+                        Joined:{' '}
+                        <span className="text-gray-300">
+                          {new Date(member.joining_date).toLocaleDateString()}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Role and Account Status */}
 
                 <div className="mt-4 flex items-center justify-between">
