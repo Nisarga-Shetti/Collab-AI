@@ -96,6 +96,10 @@ function Tasks() {
   const [currentPage, setCurrentPage] = useState(1)
   const tasksPerPage = 6
 
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [search, filter, sortBy])
+
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
