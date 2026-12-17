@@ -169,9 +169,18 @@ router.put('/:id', (req, res) => {
 
     const sql = `
         UPDATE team_members
-        SET name = ?, email = ?, role = ?
+        SET
+            name = ?,
+            email = ?,
+            role = ?,
+            department = ?,
+            designation = ?,
+            phone = ?,
+            joining_date = ?,
+            employment_status = ?,
+            profile_image = ?
         WHERE id = ? AND owner_user_id = ?
-    `;
+    `;  
 
     const values = [
         name.trim(),
