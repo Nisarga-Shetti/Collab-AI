@@ -73,7 +73,17 @@ router.get('/', (req, res) => {
 // ==========================================
 
 router.post('/', (req, res) => {
-    const { name, email, role } = req.body;
+    const {
+        name,
+        email,
+        role,
+        department,
+        designation,
+        phone,
+        joining_date,
+        employment_status,
+        profile_image
+    } = req.body;
 
     if (!name || !name.trim()) {
         return res.status(400).json({
