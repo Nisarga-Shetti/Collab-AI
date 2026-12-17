@@ -312,7 +312,13 @@ export default function TeamMembers() {
           body: JSON.stringify({
             name: form.name.trim(),
             email: form.email.trim() || null,
-            role: form.role
+            role: form.role,
+            department: form.department.trim() || null,
+            designation: form.designation.trim() || null,
+            phone: form.phone.trim() || null,
+            joining_date: form.joining_date || null,
+            employment_status: form.employment_status,
+            profile_image: form.profile_image.trim() || null
           })
         }
       )
