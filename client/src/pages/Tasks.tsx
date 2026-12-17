@@ -839,6 +839,42 @@ const tasksPerPage = 6
                     </div>
                   )}
                 </div>
+
+                {totalPages > 1 && (
+                  <div className="flex items-center justify-between mt-4">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setColumnPages((prev) => ({
+                          ...prev,
+                          [column.name]: Math.max(1, currentPage - 1),
+                        }))
+                      }
+                      disabled={currentPage === 1}
+                      className="px-3 py-2 rounded-lg bg-white/10 text-xs disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+
+                    <span className="text-xs text-gray-400">
+                      Page {currentPage} of {totalPages}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setColumnPages((prev) => ({
+                          ...prev,
+                          [column.name]: Math.min(totalPages, currentPage + 1),
+                        }))
+                      }
+                      disabled={currentPage === totalPages}
+                      className="px-3 py-2 rounded-lg bg-white/10 text-xs disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}
