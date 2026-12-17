@@ -1336,6 +1336,18 @@ export default function TeamMembers() {
 
                 </div>
 
+                <div className="mt-3">
+                  <span
+                    className={`rounded-full px-3 py-1 text-xs font-medium ${
+                      member.employment_status === 'Active'
+                        ? 'bg-green-500/10 text-green-400'
+                        : 'bg-red-500/10 text-red-400'
+                    }`}
+                  >
+                    {member.employment_status || 'Active'}
+                  </span>
+                </div>
+
                 {/* Invitation Actions */}
 
                 {!member.user_id && (
