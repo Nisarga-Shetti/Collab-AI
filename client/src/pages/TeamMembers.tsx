@@ -243,7 +243,13 @@ export default function TeamMembers() {
     setForm({
       name: '',
       email: '',
-      role: 'Member'
+      role: 'Member',
+      department: '',
+      designation: '',
+      phone: '',
+      joining_date: '',
+      employment_status: 'Active',
+      profile_image: ''
     })
 
     setEditingId(null)
