@@ -93,8 +93,13 @@ function Tasks() {
   const [filter, setFilter] = useState('All')
   
   const [sortBy, setSortBy] = useState('newest')
-  const [currentPage, setCurrentPage] = useState(1)
-  const tasksPerPage = 6
+  const [columnPages, setColumnPages] = useState({
+    'To Do': 1,
+    'In Progress': 1,
+    'Completed': 1,
+  })
+
+const tasksPerPage = 6
 
   useEffect(() => {
     setCurrentPage(1)
