@@ -635,6 +635,31 @@ function Tasks() {
           <option value="Low">Low Priority</option>
           <option value="Overdue">Overdue Tasks</option>
         </select>
+
+        <select
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          className="px-4 py-3 rounded-xl bg-[#171225] border border-white/10 text-sm"
+        >
+          <option value="All">All Priorities</option>
+          <option value="High">High Priority</option>
+          <option value="Medium">Medium Priority</option>
+          <option value="Low">Low Priority</option>
+          <option value="Overdue">Overdue Tasks</option>
+        </select>
+
+        {/* Sorting Dropdown */}
+        <select
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value)}
+          className="px-4 py-3 rounded-xl bg-[#171225] border border-white/10 text-sm"
+        >
+          <option value="newest">Newest First</option>
+          <option value="oldest">Oldest First</option>
+          <option value="due_earliest">Due Date (Earliest)</option>
+          <option value="due_latest">Due Date (Latest)</option>
+          <option value="priority">Priority (High to Low)</option>
+        </select>
       </div>
 
       {/* Loading */}
