@@ -77,7 +77,13 @@ export default function TeamMembers() {
   const [form, setForm] = useState({
     name: '',
     email: '',
-    role: 'Member'
+    role: 'Member',
+    department: '',
+    designation: '',
+    phone: '',
+    joining_date: '',
+    employment_status: 'Active',
+    profile_image: ''
   })
 
   // ==========================================
