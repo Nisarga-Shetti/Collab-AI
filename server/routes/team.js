@@ -38,6 +38,12 @@ router.get('/', (req, res) => {
             invitation_status,
             invited_at,
             joined_at,
+            department,
+            designation,
+            phone,
+            joining_date,
+            employment_status,
+            profile_image,
             created_at
         FROM team_members
         WHERE owner_user_id = ?
